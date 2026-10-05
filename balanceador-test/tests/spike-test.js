@@ -23,7 +23,7 @@ export const options = {
   },
 };
 
-const BASE_URL = 'http://127.0.0.1:8000';
+const BASE_URL = __ENV.BASE_URL || 'http://127.0.0.1:8000';
 
 export default function () {
   let response = http.get(`${BASE_URL}/api/test`);
@@ -45,12 +45,3 @@ export function setup() {
   console.log('═══════════════════════════════════════════════════');
 }
 
-export function teardown(data) {
-  console.log('═══════════════════════════════════════════════════');
-  console.log('Spike Test completado');
-  console.log('Observaciones importantes:');
-  console.log('- ¿Cuál fue el pico máximo de latencia?');
-  console.log('- ¿Cuánto tardó en recuperarse?');
-  console.log('- ¿Hubo desconexiones?');
-  console.log('═══════════════════════════════════════════════════');
-}

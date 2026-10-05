@@ -6,15 +6,12 @@ const crypto = require('crypto');
 
 const app = express();
 
-// ---------------- Configuration ----------------
 const PORT = process.env.PORT || 8001;
 const NODE_NAME = process.env.NODE_NAME || os.hostname();
 const LATENCY_MS = parseInt(process.env.LATENCY_MS || '50', 10);   // simulated I/O wait
 const CPU_WORK = parseInt(process.env.CPU_WORK || '20000', 10);    // pbkdf2 iterations per request (0 = none)
 const WINDOW_MS = parseInt(process.env.WINDOW_MS || '10000', 10);  // window for recent stats
 
-// ---------------- PostgreSQL (pool, not a single client) ----------------
-// A single Client serializes every query; under load it becomes an artificial bottleneck.
 const pool = new Pool({
   host: process.env.DB_HOST || 'postgres',
   port: 5432,

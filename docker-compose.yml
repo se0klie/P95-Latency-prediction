@@ -12,7 +12,7 @@ services:
     cpus: 0.25
     mem_limit: 256m
     ports:
-      - "8001:8001"          # so the collector on the host can read /metrics
+      - "8001:8001"       
     networks:
       - balanceador
     depends_on:

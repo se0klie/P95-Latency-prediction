@@ -1,0 +1,66 @@
+version: '3.8'
+
+services:
+  # ============================================
+  # BACKEND NODES - 3 instancias
+  # ============================================
+  backend-1:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      - PORT=8001
+      - LATENCY_MS=50
+    expose:
+      - "8001"
+    networks:
+      - balanceador
+    # Opcional: para debug, puedes mapear el puerto
+    # ports:
+    #   - "8001:8001"
+
+  backend-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      - PORT=8002
+      - LATENCY_MS=50
+    expose:
+      - "8002"
+    networks:
+      - balanceador
+
+  backend-3:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      - PORT=8003
+      - LATENCY_MS=50
+    expose:
+      - "8003"
+    networks:
+      - balanceador
+
+  # ============================================
+  # CADDY (Balanceador)
+  # ============================================
+  caddy:
+    build:
+      context: ./caddy
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      - balanceador
+    depends_on:
+      - backend-1
+      - backend-2
+      - backend-3
+
+networks:
+  balanceador:
+    driver: bridge

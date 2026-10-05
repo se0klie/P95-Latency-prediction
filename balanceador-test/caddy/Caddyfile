@@ -1,0 +1,13 @@
+{
+	auto_https off
+}
+
+:8000 {
+	reverse_proxy backend-1:8001 backend-2:8002 backend-3:8003 {
+		dynamic_max_conns
+		max_connections 10
+		alpha 100
+		beta 200
+		window_size 20
+	}
+}

@@ -3,48 +3,67 @@ services:
     build:
       context: ./balanceador-test/backends
       dockerfile: Dockerfile
+    container_name: backend-1
     environment:
+      - NODE_NAME=backend-1
       - PORT=8001
       - LATENCY_MS=50
-    expose:
-      - "8001"
+      - CPU_WORK=20000
+    cpus: 0.25
+    mem_limit: 256m
+    ports:
+      - "8001:8001"          # so the collector on the host can read /metrics
     networks:
       - balanceador
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
 
   backend-2:
     build:
       context: ./balanceador-test/backends
       dockerfile: Dockerfile
+    container_name: backend-2
     environment:
+      - NODE_NAME=backend-2
       - PORT=8002
       - LATENCY_MS=50
-    expose:
-      - "8002"
+      - CPU_WORK=20000
+    cpus: 0.5
+    mem_limit: 256m
+    ports:
+      - "8002:8002"
     networks:
       - balanceador
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
 
   backend-3:
     build:
       context: ./balanceador-test/backends
       dockerfile: Dockerfile
+    container_name: backend-3
     environment:
+      - NODE_NAME=backend-3
       - PORT=8003
       - LATENCY_MS=50
-    expose:
-      - "8003"
+      - CPU_WORK=20000
+    cpus: 1.0
+    mem_limit: 256m
+    ports:
+      - "8003:8003"
     networks:
       - balanceador
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
 
   caddy:
     build:
       context: ./caddy
       dockerfile: Dockerfile
+    container_name: caddy
     ports:
       - "8000:8000"
     volumes:
@@ -58,12 +77,20 @@ services:
 
   postgres:
     image: postgres:15-alpine
+    container_name: postgres
     environment:
       - POSTGRES_DB=tesis_db
       - POSTGRES_USER=tesis_user
       - POSTGRES_PASSWORD=tesis_password
     expose:
       - "5432"
+    cpus: 1.5
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tesis_user -d tesis_db"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
     networks:
       - balanceador
     volumes:

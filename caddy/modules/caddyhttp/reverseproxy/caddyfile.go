@@ -905,6 +905,49 @@ func (h *Handler) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 				return d.Errf("bad integer value '%s': %v", d.Val(), err)
 			}
 			h.WindowSize = num
+		case "weight_rtt", "weight_cpu", "weight_mem", "weight_conn",
+			"high_threshold", "low_threshold", "rtt_ref_ms", "conn_ref":
+			key := d.Val()
+			if !d.NextArg() {
+				return d.ArgErr()
+			}
+			f, err := strconv.ParseFloat(d.Val(), 64)
+			if err != nil {
+				return d.Errf("bad float value '%s': %v", d.Val(), err)
+			}
+			switch key {
+			case "weight_rtt":
+				h.WeightRTT = f
+			case "weight_cpu":
+				h.WeightCPU = f
+			case "weight_mem":
+				h.WeightMem = f
+			case "weight_conn":
+				h.WeightConn = f
+			case "high_threshold":
+				h.HighThreshold = f
+			case "low_threshold":
+				h.LowThreshold = f
+			case "rtt_ref_ms":
+				h.RTTRefMs = f
+			case "conn_ref":
+				h.ConnRef = f
+			}
+
+		case "adjust_interval_ms", "initial_conns":
+			key := d.Val()
+			if !d.NextArg() {
+				return d.ArgErr()
+			}
+			num, err := strconv.Atoi(d.Val())
+			if err != nil {
+				return d.Errf("bad integer value '%s': %v", d.Val(), err)
+			}
+			if key == "adjust_interval_ms" {
+				h.AdjustIntervalMs = num
+			} else {
+				h.InitialConns = num
+			}
 		default:
 			return d.Errf("unrecognized subdirective %s", d.Val())
 		}

@@ -23,7 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -257,10 +256,17 @@ type Handler struct {
 	Beta            float64 `json:"beta,omitempty"`
 	WindowSize      int     `json:"window_size,omitempty"`
 
-	// Internal state for dynamic algorithm
-	dynMu           sync.RWMutex `json:"-"`
-	currentMaxConns int          `json:"-"`
-	rttWindow       []float64    `json:"-"`
+	// Pesos y parámetros del health score (configurables sin recompilar)
+	WeightRTT        float64 `json:"weight_rtt,omitempty"`
+	WeightCPU        float64 `json:"weight_cpu,omitempty"`
+	WeightMem        float64 `json:"weight_mem,omitempty"`
+	WeightConn       float64 `json:"weight_conn,omitempty"`
+	HighThreshold    float64 `json:"high_threshold,omitempty"`
+	LowThreshold     float64 `json:"low_threshold,omitempty"`
+	RTTRefMs         float64 `json:"rtt_ref_ms,omitempty"`
+	ConnRef          float64 `json:"conn_ref,omitempty"`
+	AdjustIntervalMs int     `json:"adjust_interval_ms,omitempty"`
+	InitialConns     int     `json:"initial_conns,omitempty"`
 }
 
 // CaddyModule returns the Caddy module information.
@@ -274,19 +280,7 @@ func (Handler) CaddyModule() caddy.ModuleInfo {
 // Provision ensures that h is set up properly before use.
 func (h *Handler) Provision(ctx caddy.Context) error {
 	// Initialize dynamic max connections
-	if h.DynamicMaxConns {
-		h.currentMaxConns = h.MaxConnections
-		h.rttWindow = make([]float64, 0, h.WindowSize)
-		if h.Alpha == 0 {
-			h.Alpha = 0.8
-		}
-		if h.Beta == 0 {
-			h.Beta = 1.2
-		}
-		if h.WindowSize == 0 {
-			h.WindowSize = 20
-		}
-	}
+	h.provisionDynamic()
 
 	eventAppIface, err := ctx.App("events")
 	if err != nil {
@@ -782,11 +776,16 @@ func (h *Handler) proxyLoopIteration(r *http.Request, origReq *http.Request, w h
 		)
 	}
 
-	// Ajustar con todas las métricas
-	h.adjustMaxConnectionsWithMetrics(rttMs, cpu, memory, connections)
+	// Ajustar el límite del nodo que respondió
+	failed := proxyErr != nil && !errors.Is(proxyErr, context.Canceled)
+	if _, ok := proxyErr.(roundtripSucceededError); ok {
+		failed = false
+	}
+	h.adjustUpstreamLimit(upstream, rttMs, cpu, memory, connections, failed)
 	if proxyErr == nil {
 		return true, nil
 	}
+
 	if errors.Is(proxyErr, context.Canceled) {
 		// context.Canceled happens when the downstream client cancels the
 		// request, which is not our failure; don't retry or ding the upstream.
@@ -1942,59 +1941,6 @@ var bufPool = sync.Pool{
 	New: func() any {
 		return new(bytes.Buffer)
 	},
-}
-
-func (h *Handler) adjustMaxConnectionsWithMetrics(
-	rtt float64,
-	cpu float64,
-	memory float64,
-	connections float64,
-) {
-	if !h.DynamicMaxConns {
-		return
-	}
-
-	h.dynMu.Lock()
-	defer h.dynMu.Unlock()
-
-	normRTT := math.Min(rtt/500.0, 1.0)
-	normCPU := math.Min(cpu/100.0, 1.0)
-	normMem := math.Min(memory/1000.0, 1.0)
-	normConn := math.Min(connections/100.0, 1.0)
-
-	healthScore := (0.15 * normRTT) + (0.6 * normCPU) + (0.15 * normMem) + (0.1 * normConn)
-
-	oldMax := h.currentMaxConns
-
-	if healthScore > 0.7 {
-		h.currentMaxConns--
-		if h.currentMaxConns < 1 {
-			h.currentMaxConns = 1
-		}
-
-		if c := h.logger.Check(zapcore.InfoLevel, "nodo estresado, reduciendo capacidad"); c != nil {
-			c.Write(
-				zap.Int("anterior", oldMax),
-				zap.Int("nuevo", h.currentMaxConns),
-				zap.Float64("health_score", healthScore),
-				zap.Float64("cpu", cpu),
-				zap.Float64("memory", memory),
-			)
-		}
-	} else if healthScore < 0.3 {
-		h.currentMaxConns++
-		// if h.currentMaxConns > 100 {
-		// h.currentMaxConns = 100
-		// }
-
-		if c := h.logger.Check(zapcore.InfoLevel, "capacidad disponible, aumentando"); c != nil {
-			c.Write(
-				zap.Int("anterior", oldMax),
-				zap.Int("nuevo", h.currentMaxConns),
-				zap.Float64("health_score", healthScore),
-			)
-		}
-	}
 }
 
 // handleResponseContext carries some contextual information about the

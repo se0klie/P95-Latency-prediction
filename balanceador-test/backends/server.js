@@ -8,9 +8,9 @@ const app = express();
 
 const PORT = process.env.PORT || 8001;
 const NODE_NAME = process.env.NODE_NAME || os.hostname();
-const LATENCY_MS = parseInt(process.env.LATENCY_MS || '50', 10);   // simulated I/O wait
-const CPU_WORK = parseInt(process.env.CPU_WORK || '20000', 10);    // pbkdf2 iterations per request (0 = none)
-const WINDOW_MS = parseInt(process.env.WINDOW_MS || '10000', 10);  // window for recent stats
+const LATENCY_MS = parseInt(process.env.LATENCY_MS || '50', 10);   
+const CPU_WORK = parseInt(process.env.CPU_WORK || '20000', 10);   
+const WINDOW_MS = parseInt(process.env.WINDOW_MS || '10000', 10); 
 
 const pool = new Pool({
   host: process.env.DB_HOST || 'postgres',
@@ -41,7 +41,7 @@ const IS_V2 = read(`${CG}/cgroup.controllers`) !== null;
 
 function cpuLimitCores() {
   if (IS_V2) {
-    const v = read(`${CG}/cpu.max`);               // e.g. "50000 100000" or "max 100000"
+    const v = read(`${CG}/cpu.max`);               
     if (v) {
       const [quota, period] = v.split(' ');
       if (quota !== 'max') return Number(quota) / Number(period);
@@ -51,7 +51,7 @@ function cpuLimitCores() {
     const p = Number(read(`${CG}/cpu/cpu.cfs_period_us`));
     if (q > 0 && p > 0) return q / p;
   }
-  return os.cpus().length;                         // no limit set
+  return os.cpus().length;                        
 }
 
 function cpuUsageUsec() {
@@ -62,7 +62,7 @@ function cpuUsageUsec() {
     const ns = read(`${CG}/cpuacct/cpuacct.usage`);
     if (ns) return Number(ns) / 1000;
   }
-  const u = process.cpuUsage();                  
+  const u = process.cpuUsage();               
   return u.user + u.system;
 }
 
@@ -83,12 +83,22 @@ function memoryInfo() {
   }
   if (!usage) usage = process.memoryUsage().rss;
   const used = Math.max(usage - inactive, 0);
-  return { mb: used / 1024 ** 2, pct: (100 * used) / limit };
+  return { mb: used / 1024 ** 2, pct: (100 * used) / limit, limitMb: limit / 1024 ** 2 };
+}
+
+function cpuThrottle() {
+  const s = read(IS_V2 ? `${CG}/cpu.stat` : `${CG}/cpu/cpu.stat`) || '';
+  const p = s.match(/nr_periods (\d+)/);
+  const t = s.match(/nr_throttled (\d+)/);
+  return p && t ? { periods: Number(p[1]), throttled: Number(t[1]) } : null;
 }
 
 const LIMIT_CORES = cpuLimitCores();
-const sys = { cpu_pct: 0, mem_mb: 0, mem_pct: 0 };
+const MEM_LIMIT_MB = memoryInfo().limitMb;
+const CONFIG = `cpu${LIMIT_CORES}_w${CPU_WORK}_l${LATENCY_MS}_m${Math.round(MEM_LIMIT_MB)}`;
+const sys = { cpu_pct: 0, mem_mb: 0, mem_pct: 0, throttle_pct: 0 };
 let lastCpu = cpuUsageUsec();
+let lastThr = cpuThrottle();
 let lastT = process.hrtime.bigint();
 
 setInterval(() => {
@@ -99,14 +109,20 @@ setInterval(() => {
   const mem = memoryInfo();
   sys.mem_mb = mem.mb;
   sys.mem_pct = mem.pct;
+  const thr = cpuThrottle();
+  if (thr && lastThr) {
+    const dp = thr.periods - lastThr.periods;
+    sys.throttle_pct = dp > 0 ? (100 * (thr.throttled - lastThr.throttled)) / dp : 0;
+  }
+  lastThr = thr;
   lastCpu = cpu;
   lastT = now;
 }, 1000);
 
 let requestCount = 0;
 let errorCount = 0;
-let inflight = 0;                 // active requests right now
-let recent = [];                  // { t, ms, error } within the window
+let inflight = 0;                
+let recent = [];               
 const startTime = Date.now();
 
 function track(req, res, next) {
@@ -115,8 +131,9 @@ function track(req, res, next) {
   requestCount++;
   res.set('X-Node-Name', NODE_NAME);
   res.set('X-Node-CPU', sys.cpu_pct.toFixed(1));
-  res.set('X-Node-Memory', sys.mem_mb.toFixed(1));
-  res.set('X-Node-Inflight', String(inflight));
+  res.set('X-Node-Memory', sys.mem_pct.toFixed(1));       
+  res.set('X-Node-Connections', String(inflight));
+  res.set('X-Node-Throttle', sys.throttle_pct.toFixed(1));
   res.on('close', () => {
     inflight--;
     const ms = Number(process.hrtime.bigint() - t0) / 1e6;
@@ -183,7 +200,10 @@ app.get('/metrics', (req, res) => {
     port: PORT,
     timestamp: new Date().toISOString(),
     cpu_pct: +sys.cpu_pct.toFixed(2),
+    config: CONFIG,
     cpu_limit_cores: LIMIT_CORES,
+    mem_limit_mb: Math.round(MEM_LIMIT_MB),
+    throttle_pct: +sys.throttle_pct.toFixed(2),
     mem_mb: +sys.mem_mb.toFixed(2),
     mem_pct: +sys.mem_pct.toFixed(2),
     inflight,
@@ -210,7 +230,7 @@ app.use((req, res) => res.status(404).json({ status: 'not_found', path: req.path
 
 app.listen(PORT, () => {
   console.log(`[${NODE_NAME}] port ${PORT} | cgroup ${IS_V2 ? 'v2' : 'v1'} | CPU limit ${LIMIT_CORES} cores | ` +
-              `latency ${LATENCY_MS}ms | cpu_work ${CPU_WORK}`);
+              `latency ${LATENCY_MS}ms | cpu_work ${CPU_WORK} | config ${CONFIG}`);
 });
 
 const shutdown = async (sig) => {

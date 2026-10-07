@@ -1,10 +1,3 @@
-"""
-    python colector_metricas.py \
-        --contenedores backend1=http://localhost:8001 backend2=http://localhost:8002 \
-                       backend3=http://localhost:8003 postgres \
-        --salida metricas.csv
-
-"""
 import argparse
 import csv
 import json
@@ -16,10 +9,14 @@ from datetime import datetime, timezone
 import docker
 
 COLUMNAS = [
+    # Docker 
+    "throttle_docker",
     "timestamp", "contenedor",
     "cpu_nucleos", "cpu_pct_limite", "mem_mb", "mem_pct_limite",
     "red_rx_kb", "red_tx_kb", "procesos",
+    # Backend de /metrics 
     "cpu_pct_app", "inflight", "rps", "latencia_avg_ms", "latencia_p95_ms", "tasa_error",
+    "throttle_pct", "cpu_limite_app", "config",
 ]
 
 lock = threading.Lock()
@@ -60,17 +57,28 @@ def calcular_red(s):
             sum(r.get("tx_bytes", 0) for r in redes.values()) / 1024)
 
 
+def calcular_throttle(s):
+    """% de periodos de CPU en que el kernel frenó al contenedor (desde fuera del contenedor)."""
+    act = s["cpu_stats"].get("throttling_data", {}) or {}
+    pre = s["precpu_stats"].get("throttling_data", {}) or {}
+    dp = act.get("periods", 0) - pre.get("periods", 0)
+    dt = act.get("throttled_periods", 0) - pre.get("throttled_periods", 0)
+    return round(100 * dt / dp, 2) if dp > 0 else 0.0
+
+
 def leer_metricas_app(url):
-    vacio = ["", "", "", "", "", ""]
+    vacio = [""] * 9
     if not url:
         return vacio
     try:
         with urllib.request.urlopen(f"{url}/metrics", timeout=0.5) as r:
             d = json.load(r)
         return [d.get("cpu_pct", ""), d.get("inflight", ""), d.get("rps", ""),
-                d.get("latency_avg_ms", ""), d.get("latency_p95_ms", ""), d.get("error_rate", "")]
+                d.get("latency_avg_ms", ""), d.get("latency_p95_ms", ""), d.get("error_rate", ""),
+                d.get("throttle_pct", ""), d.get("cpu_limit_cores", ""), d.get("config", "")]
     except Exception:
         return vacio 
+    
 
 def monitorear(contenedor, url, escritor, archivo, nucleos_host):
     lim = limite_cpu(contenedor, nucleos_host)
@@ -89,7 +97,7 @@ def monitorear(contenedor, url, escritor, archivo, nucleos_host):
             round(mem_mb, 2), round(mem_pct, 2),
             round(rx, 1), round(tx, 1),
             s.get("pids_stats", {}).get("current", 0),
-        ] + leer_metricas_app(url)
+        ] + leer_metricas_app(url) + [calcular_throttle(s)]
         with lock:
             escritor.writerow(fila)
             archivo.flush()
@@ -121,6 +129,7 @@ def main():
         except KeyboardInterrupt:
             detener.set()
             print(f"\nStopped. Data saved to {args.salida}")
+
 
 if __name__ == "__main__":
     main()

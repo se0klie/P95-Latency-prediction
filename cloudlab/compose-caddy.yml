@@ -1,0 +1,9 @@
+services:
+  caddy:
+    build:
+      context: ../caddy
+      dockerfile: Dockerfile
+    container_name: caddy
+    ports:
+      - "10.10.1.2:8000:8000"
+    restart: unless-stopped

@@ -9,14 +9,15 @@ from datetime import datetime, timezone
 import docker
 
 COLUMNAS = [
-    # Docker 
-    "throttle_docker",
     "timestamp", "contenedor",
+    # Docker (outside view)
     "cpu_nucleos", "cpu_pct_limite", "mem_mb", "mem_pct_limite",
     "red_rx_kb", "red_tx_kb", "procesos",
-    # Backend de /metrics 
+    # Backend /metrics (inside view)
     "cpu_pct_app", "inflight", "rps", "latencia_avg_ms", "latencia_p95_ms", "tasa_error",
     "throttle_pct", "cpu_limite_app", "config",
+    # Docker (outside view) — siempre disponible, aunque el nodo esté demasiado ocupado para responder
+    "throttle_docker",
 ]
 
 lock = threading.Lock()
@@ -67,6 +68,7 @@ def calcular_throttle(s):
 
 
 def leer_metricas_app(url):
+    """Reads the backend's /metrics. Returns empty values if it does not respond."""
     vacio = [""] * 9
     if not url:
         return vacio
@@ -77,8 +79,8 @@ def leer_metricas_app(url):
                 d.get("latency_avg_ms", ""), d.get("latency_p95_ms", ""), d.get("error_rate", ""),
                 d.get("throttle_pct", ""), d.get("cpu_limit_cores", ""), d.get("config", "")]
     except Exception:
-        return vacio 
-    
+        return vacio  # a missing reading is also information (the node may be saturated)
+
 
 def monitorear(contenedor, url, escritor, archivo, nucleos_host):
     lim = limite_cpu(contenedor, nucleos_host)
@@ -110,14 +112,21 @@ def main():
     p.add_argument("--salida", default="metricas.csv")
     args = p.parse_args()
 
-    cliente = docker.from_env()
-    nucleos_host = cliente.info()["NCPU"]
+    clientes = {}
+
+    def cliente_para(host):
+        if host not in clientes:
+            c = docker.DockerClient(base_url=f"tcp://{host}:2375") if host else docker.from_env()
+            clientes[host] = (c, c.info()["NCPU"])
+        return clientes[host]
 
     with open(args.salida, "w", newline="") as f:
         escritor = csv.writer(f)
         escritor.writerow(COLUMNAS)
         for item in args.contenedores:
             nombre, _, url = item.partition("=")
+            nombre, _, host = nombre.partition("@")
+            cliente, nucleos_host = cliente_para(host)
             c = cliente.containers.get(nombre)
             print(f"Monitoring {c.name} | CPU limit: {limite_cpu(c, nucleos_host)} cores | "
                   f"/metrics: {url or 'no'}")

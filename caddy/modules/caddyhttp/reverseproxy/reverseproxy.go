@@ -785,7 +785,6 @@ func (h *Handler) proxyLoopIteration(r *http.Request, origReq *http.Request, w h
 	if proxyErr == nil {
 		return true, nil
 	}
-
 	if errors.Is(proxyErr, context.Canceled) {
 		// context.Canceled happens when the downstream client cancels the
 		// request, which is not our failure; don't retry or ding the upstream.

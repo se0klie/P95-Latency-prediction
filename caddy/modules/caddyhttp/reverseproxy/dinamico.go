@@ -56,6 +56,7 @@ func (h *Handler) provisionDynamic() {
 	}
 }
 
+// ponderacion
 func (h *Handler) healthScore(rttMs, cpuPct, memPct, conns float64) float64 {
 	return h.WeightRTT*math.Min(rttMs/h.RTTRefMs, 1) +
 		h.WeightCPU*math.Min(cpuPct/100, 1) +

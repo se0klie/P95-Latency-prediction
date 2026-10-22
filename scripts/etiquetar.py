@@ -9,10 +9,10 @@ import pandas as pd
 CON_HISTORIA = ["cpu_pct_limite", "throttle_pct", "inflight_por_nucleo", "lat_rel"]
 SENALES_BASE = ["cpu_pct_limite", "mem_pct_limite", "throttle_pct", "inflight_por_nucleo",
                 "rps_por_nucleo", "lat_rel", "lat_avg_rel", "tasa_error", "lectura_fallida"]
-
 FEATURES = SENALES_BASE + [f"{c}_{s}" for c in CON_HISTORIA
                            for s in ("lag1", "lag2", "lag5", "media5", "delta1", "pendiente5")]
-META = ["corrida", "escenario", "contenedor", "config", "timestamp", "latencia_p95_ms"]
+META = ["corrida", "escenario", "contenedor", "config", "timestamp"]
+TARGET = ["lat_actual_ms", "lat_futura_ms", "futura_imputada", "log_cambio"]
 
 
 def cargar(carpeta):
@@ -58,25 +58,12 @@ def construir_features(g):
     return g
 
 
-def construir_etiqueta(g, h, factor, delta_min, umbral_error, min_fallos=2):
-    lat = g["latencia_p95_ms"]
-    validas = lat[(g["rps"] > 0) & (lat > 0)]
-    base = validas.quantile(0.1) if len(validas) else lat.max()
-    umbral = max(factor * base, base + delta_min)
-
-    def max_futuro(s):
-        return s.shift(-1)[::-1].rolling(h, min_periods=h).max()[::-1]
-
-    def suma_futura(s):
-        return s.shift(-1)[::-1].rolling(h, min_periods=h).sum()[::-1]
-
-    lat_fut, err_fut = max_futuro(lat), max_futuro(g["tasa_error"])
-    fallos_fut = suma_futura(g["lectura_fallida"])
-    g["y"] = ((lat_fut > umbral) | (err_fut > umbral_error) | (fallos_fut >= min_fallos)).astype(float)
-    g.loc[lat_fut.isna(), "y"] = np.nan
-    fallos_recientes = g["lectura_fallida"].rolling(h, min_periods=1).sum()
-    g["saturado_ahora"] = ((lat > umbral) | (g["tasa_error"] > umbral_error) |
-                           ((g["lectura_fallida"] == 1) & (fallos_recientes >= min_fallos))).astype(int)
+def construir_target(g, h, valor_sin_respuesta):
+    observada = g["latencia_p95_ms"].where(g["lectura_fallida"] == 0, valor_sin_respuesta)
+    g["lat_actual_ms"] = observada.clip(lower=1)
+    g["lat_futura_ms"] = g["lat_actual_ms"].shift(-h)
+    g["futura_imputada"] = g["lectura_fallida"].shift(-h)
+    g["log_cambio"] = np.log1p(g["lat_futura_ms"]) - np.log1p(g["lat_actual_ms"])
     return g
 
 
@@ -84,40 +71,36 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--datos", default="datos")
     p.add_argument("--salida", default="datos_etiquetados.csv")
-    p.add_argument("--horizonte", type=int, default=5)
-    p.add_argument("--factor", type=float, default=3.0)
-    p.add_argument("--delta-min-ms", type=float, default=100)
-    p.add_argument("--umbral-error", type=float, default=0.01)
-    p.add_argument("--min-fallos", type=int, default=2)
+    p.add_argument("--horizonte", type=int, default=3, help="segundos hacia adelante del target")
+    p.add_argument("--valor-sin-respuesta", type=float, default=10000,
+                   help="ms asumidos cuando el nodo no respondió (timeout del cliente)")
     a = p.parse_args()
 
     grupos = []
     for _, g in cargar(a.datos).groupby(["corrida", "contenedor"]):
-        g = construir_etiqueta(construir_features(g), a.horizonte, a.factor,
-                               a.delta_min_ms, a.umbral_error, a.min_fallos)
-        grupos.append(g)
-    d = pd.concat(grupos, ignore_index=True).dropna(subset=["y"])
+        grupos.append(construir_target(construir_features(g), a.horizonte, a.valor_sin_respuesta))
+    d = pd.concat(grupos, ignore_index=True).dropna(subset=["lat_futura_ms"])
     d[FEATURES] = d[FEATURES].replace([np.inf, -np.inf], np.nan).fillna(0)
-    d[META + FEATURES + ["saturado_ahora", "y"]].to_csv(a.salida, index=False)
+    d[META + FEATURES + TARGET].to_csv(a.salida, index=False)
 
     with open(a.salida + ".meta.json", "w") as f:
-        json.dump({"features": FEATURES, "datos_crudos": a.datos, "horizonte": a.horizonte,
-                   "factor": a.factor, "delta_min_ms": a.delta_min_ms,
-                   "umbral_error": a.umbral_error, "min_fallos": a.min_fallos}, f, indent=2)
+        json.dump({"features": FEATURES, "datos_crudos": a.datos, "horizonte_latencia": a.horizonte,
+                   "valor_sin_respuesta_ms": a.valor_sin_respuesta}, f, indent=2)
 
+    cambio_grande = d["log_cambio"].abs() > np.log(2)
     print(f"{len(d)} filas etiquetadas, {len(FEATURES)} señales -> {a.salida}")
-    print(f"Saturación (y=1): {d['y'].mean():.1%} de las filas")
-    transicion = (d["y"] == 1) & (d["saturado_ahora"] == 0)
-    print(f"Filas de transición (aún sano, saturado en <= {a.horizonte} s): {transicion.sum()}")
+    print(f"Target: p95 en los próximos {a.horizonte} s | mediana {d['lat_futura_ms'].median():.0f} ms | "
+          f"imputado (nodo sin responder) {d['futura_imputada'].mean():.1%}")
+    print(f"Cambios grandes (la p95 futura es más del doble o menos de la mitad de la actual): "
+          f"{cambio_grande.sum()} filas ({cambio_grande.mean():.1%})")
 
     print("\nPor tipo de nodo:")
-    r = d.groupby("config").agg(filas=("y", "size"), saturacion_pct=("y", "mean"),
-                                transiciones=("y", lambda s: transicion[s.index].sum()))
-    r["saturacion_pct"] = (100 * r["saturacion_pct"]).round(1)
-    print(r.sort_values("saturacion_pct").to_string())
-
-    print("\nPor escenario de carga:")
-    print((100 * d.groupby("escenario")["y"].mean()).round(1).rename("saturacion_pct").to_string())
+    r = d.assign(cambio_grande=cambio_grande).groupby("config").agg(
+        filas=("lat_futura_ms", "size"),
+        p95_mediana_ms=("lat_futura_ms", "median"),
+        imputado_pct=("futura_imputada", lambda s: 100 * s.mean()),
+        cambios_grandes=("cambio_grande", "sum"))
+    print(r.round(1).sort_values("p95_mediana_ms").to_string())
 
 
 if __name__ == "__main__":

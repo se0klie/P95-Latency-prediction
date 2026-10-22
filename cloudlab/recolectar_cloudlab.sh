@@ -6,6 +6,7 @@ ESCENARIOS="${ESCENARIOS:-constante rampa picos rafagas onda}"
 MAX_VUS="${MAX_VUS:-400}"
 DURACION="${DURACION:-300}"
 REPS="${REPS:-1}"
+REP_DESDE="${REP_DESDE:-1}"
 ENFRIAMIENTO="${ENFRIAMIENTO:-20}"
 COLECTOR="${COLECTOR:-scripts/metrics-getter.py}"
 CARGA="${CARGA:-scripts/carga.js}"
@@ -14,15 +15,16 @@ command -v python > /dev/null || { echo "Activa el entorno: source .venv/bin/act
 
 for perfil in $PERFILES; do
   echo "##### Perfil $perfil"
-  aplicar_perfil "$perfil" || continue
-  caddy_ok || { echo "Caddy no responde en $IP_CADDY:8000"; exit 1; }
-  for i in 1 2 3; do curl -s "http://${IPS_BACKEND[$((i - 1))]}:800$i/metrics" | grep -o '"config":"[^"]*"'; done
-
-  for rep in $(seq 1 "$REPS"); do
+  for rep in $(seq "$REP_DESDE" $((REP_DESDE + REPS - 1))); do
     for esc in $ESCENARIOS; do
       nombre="${esc}_${perfil}_${rep}"
+      if [ -f "datos/${nombre}.csv" ] && [ "$(wc -l < "datos/${nombre}.csv")" -gt 100 ]; then
+        echo "=== $nombre ya existe, se salta"
+        continue
+      fi
+      aplicar_perfil "$perfil" > /dev/null 2>&1 || { echo "Perfil $perfil no existe"; continue 2; }
+      caddy_ok || { echo "Caddy no responde en $IP_CADDY:8000"; exit 1; }
       echo "=== $nombre | MAX_VUS=$MAX_VUS | ${DURACION}s ==="
-      # shellcheck disable=SC2046
       python "$COLECTOR" --contenedores $(contenedores_colector) \
         --salida "datos/${nombre}.csv" > "datos/${nombre}.log" 2>&1 &
       pid=$!

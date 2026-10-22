@@ -1,4 +1,3 @@
-# Un backend por maquina. Lo despliega cloudlab/comun.sh con DOCKER_HOST=tcp://<backend>:2375
 services:
   backend:
     build:

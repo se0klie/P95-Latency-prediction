@@ -59,7 +59,6 @@ def calcular_red(s):
 
 
 def calcular_throttle(s):
-    """% de periodos de CPU en que el kernel frenó al contenedor (desde fuera del contenedor)."""
     act = s["cpu_stats"].get("throttling_data", {}) or {}
     pre = s["precpu_stats"].get("throttling_data", {}) or {}
     dp = act.get("periods", 0) - pre.get("periods", 0)
@@ -68,7 +67,6 @@ def calcular_throttle(s):
 
 
 def leer_metricas_app(url):
-    """Reads the backend's /metrics. Returns empty values if it does not respond."""
     vacio = [""] * 9
     if not url:
         return vacio
@@ -79,9 +77,8 @@ def leer_metricas_app(url):
                 d.get("latency_avg_ms", ""), d.get("latency_p95_ms", ""), d.get("error_rate", ""),
                 d.get("throttle_pct", ""), d.get("cpu_limit_cores", ""), d.get("config", "")]
     except Exception:
-        return vacio  # a missing reading is also information (the node may be saturated)
-
-
+        return vacio 
+    
 def monitorear(contenedor, url, escritor, archivo, nucleos_host):
     lim = limite_cpu(contenedor, nucleos_host)
     for s in contenedor.stats(stream=True, decode=True):

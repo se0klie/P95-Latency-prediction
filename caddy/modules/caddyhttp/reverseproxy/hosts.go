@@ -71,6 +71,11 @@ type Upstream struct {
 	unhealthy    atomic.Int32
 	activePasses atomic.Int64
 	activeFails  atomic.Int64
+
+	dynLimit atomic.Int64
+	dynMu    sync.Mutex
+	dynScore float64
+	dynLast  time.Time
 }
 
 // (pointer receiver necessary to avoid a race condition, since
@@ -104,6 +109,9 @@ func (u *Upstream) Healthy() bool {
 // Full returns true if the remote host
 // cannot receive more requests at this time.
 func (u *Upstream) Full() bool {
+	if l := u.dynLimit.Load(); l > 0 {
+		return u.Host.NumRequests() >= int(l)
+	}
 	return u.MaxRequests > 0 && u.Host.NumRequests() >= u.MaxRequests
 }
 

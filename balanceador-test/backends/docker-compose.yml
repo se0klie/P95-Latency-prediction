@@ -1,9 +1,6 @@
 version: '3.8'
 
 services:
-  # ============================================
-  # BACKEND NODES - 3 instancias
-  # ============================================
   backend-1:
     build:
       context: .
@@ -15,9 +12,6 @@ services:
       - "8001"
     networks:
       - balanceador
-    # Opcional: para debug, puedes mapear el puerto
-    # ports:
-    #   - "8001:8001"
 
   backend-2:
     build:
@@ -43,9 +37,6 @@ services:
     networks:
       - balanceador
 
-  # ============================================
-  # CADDY (Balanceador)
-  # ============================================
   caddy:
     build:
       context: ./caddy

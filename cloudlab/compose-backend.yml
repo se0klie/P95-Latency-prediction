@@ -1,0 +1,17 @@
+services:
+  backend:
+    build:
+      context: ../balanceador-test/backends
+    container_name: ${NODE_NAME}
+    environment:
+      - NODE_NAME=${NODE_NAME}
+      - PORT=${PORT}
+      - LATENCY_MS=${B_LAT:-50}
+      - CPU_WORK=${B_WORK:-20000}
+      - WINDOW_MS=3000
+      - DB_HOST=10.10.1.6
+    cpus: ${B_CPUS:-1.0}
+    mem_limit: ${B_MEM:-256m}
+    ports:
+      - "${BIND_IP}:${PORT}:${PORT}"   # solo en la LAN privada del experimento
+    restart: unless-stopped

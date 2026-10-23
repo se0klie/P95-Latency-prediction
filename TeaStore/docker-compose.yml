@@ -1,0 +1,96 @@
+x-webui: &webui
+  image: descartesresearch/teastore-webui
+  depends_on: [registry]
+  restart: unless-stopped
+  networks: [teastore]
+
+services:
+  registry:
+    image: descartesresearch/teastore-registry
+    container_name: ts-registry
+    restart: unless-stopped
+    networks: [teastore]
+
+  db:
+    image: descartesresearch/teastore-db
+    container_name: ts-db
+    restart: unless-stopped
+    networks: [teastore]
+
+  persistence:
+    image: descartesresearch/teastore-persistence
+    container_name: ts-persistence
+    environment:
+      HOST_NAME: persistence
+      SERVICE_PORT: "8080"
+      REGISTRY_HOST: registry
+      REGISTRY_PORT: "8080"
+      DB_HOST: db
+      DB_PORT: "3306"
+    depends_on: [registry, db]
+    restart: unless-stopped
+    networks: [teastore]
+
+  auth:
+    image: descartesresearch/teastore-auth
+    container_name: ts-auth
+    environment: {HOST_NAME: auth, SERVICE_PORT: "8080", REGISTRY_HOST: registry, REGISTRY_PORT: "8080"}
+    depends_on: [registry]
+    restart: unless-stopped
+    networks: [teastore]
+
+  image:
+    image: descartesresearch/teastore-image
+    container_name: ts-image
+    environment: {HOST_NAME: image, SERVICE_PORT: "8080", REGISTRY_HOST: registry, REGISTRY_PORT: "8080"}
+    depends_on: [registry]
+    restart: unless-stopped
+    networks: [teastore]
+
+  recommender:
+    image: descartesresearch/teastore-recommender
+    container_name: ts-recommender
+    environment: {HOST_NAME: recommender, SERVICE_PORT: "8080", REGISTRY_HOST: registry, REGISTRY_PORT: "8080"}
+    depends_on: [registry]
+    restart: unless-stopped
+    networks: [teastore]
+
+  webui-1:
+    <<: *webui
+    container_name: webui-1
+    environment: {HOST_NAME: webui-1, SERVICE_PORT: "8080", REGISTRY_HOST: registry, REGISTRY_PORT: "8080"}
+    cpus: ${W1_CPUS:-0.5}
+    mem_limit: ${W1_MEM:-1g}
+    ports: ["8081:8080"]
+
+  webui-2:
+    <<: *webui
+    container_name: webui-2
+    environment: {HOST_NAME: webui-2, SERVICE_PORT: "8080", REGISTRY_HOST: registry, REGISTRY_PORT: "8080"}
+    cpus: ${W2_CPUS:-1.0}
+    mem_limit: ${W2_MEM:-1g}
+    ports: ["8082:8080"]
+
+  webui-3:
+    <<: *webui
+    container_name: webui-3
+    environment: {HOST_NAME: webui-3, SERVICE_PORT: "8080", REGISTRY_HOST: registry, REGISTRY_PORT: "8080"}
+    cpus: ${W3_CPUS:-2.0}
+    mem_limit: ${W3_MEM:-1g}
+    ports: ["8083:8080"]
+
+  caddy:
+    build:
+      context: ../caddy
+      dockerfile: Dockerfile
+    container_name: ts-caddy
+    ports: ["8000:8000"]
+    volumes:
+      - ./Caddyfile:/app/Caddyfile:ro
+    depends_on: [webui-1, webui-2, webui-3]
+    restart: unless-stopped
+    networks: [teastore]
+
+networks:
+  teastore:
+    driver: bridge

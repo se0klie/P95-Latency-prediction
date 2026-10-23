@@ -1,96 +1,109 @@
-x-webui: &webui
-  image: descartesresearch/teastore-webui
-  depends_on: [registry]
-  restart: unless-stopped
-  networks: [teastore]
-
 services:
-  registry:
-    image: descartesresearch/teastore-registry
-    container_name: ts-registry
-    restart: unless-stopped
-    networks: [teastore]
-
-  db:
-    image: descartesresearch/teastore-db
-    container_name: ts-db
-    restart: unless-stopped
-    networks: [teastore]
-
-  persistence:
-    image: descartesresearch/teastore-persistence
-    container_name: ts-persistence
+  # default. cambios por nodo se hacen en recolectar.sh
+  backend-1:
+    build:
+      context: ./balanceador-test/backends
+      dockerfile: Dockerfile
+    container_name: backend-1
     environment:
-      HOST_NAME: persistence
-      SERVICE_PORT: "8080"
-      REGISTRY_HOST: registry
-      REGISTRY_PORT: "8080"
-      DB_HOST: db
-      DB_PORT: "3306"
-    depends_on: [registry, db]
-    restart: unless-stopped
-    networks: [teastore]
+      - NODE_NAME=backend-1
+      - PORT=8001
+      - LATENCY_MS=${B1_LAT:-50}
+      - CPU_WORK=${B1_WORK:-20000}
+      - WINDOW_MS=3000
+    cpus: ${B1_CPUS:-0.25}
+    mem_limit: ${B1_MEM:-256m}
+    ports:
+      - "8001:8001"
+    networks:
+      - balanceador
+    depends_on:
+      postgres:
+        condition: service_healthy
 
-  auth:
-    image: descartesresearch/teastore-auth
-    container_name: ts-auth
-    environment: {HOST_NAME: auth, SERVICE_PORT: "8080", REGISTRY_HOST: registry, REGISTRY_PORT: "8080"}
-    depends_on: [registry]
-    restart: unless-stopped
-    networks: [teastore]
+  backend-2:
+    build:
+      context: ./balanceador-test/backends
+      dockerfile: Dockerfile
+    container_name: backend-2
+    environment:
+      - NODE_NAME=backend-2
+      - PORT=8002
+      - LATENCY_MS=${B2_LAT:-50}
+      - CPU_WORK=${B2_WORK:-20000}
+      - WINDOW_MS=3000
+    cpus: ${B2_CPUS:-0.5}
+    mem_limit: ${B2_MEM:-256m}
+    ports:
+      - "8002:8002"
+    networks:
+      - balanceador
+    depends_on:
+      postgres:
+        condition: service_healthy
 
-  image:
-    image: descartesresearch/teastore-image
-    container_name: ts-image
-    environment: {HOST_NAME: image, SERVICE_PORT: "8080", REGISTRY_HOST: registry, REGISTRY_PORT: "8080"}
-    depends_on: [registry]
-    restart: unless-stopped
-    networks: [teastore]
+  backend-3:
+    build:
+      context: ./balanceador-test/backends
+      dockerfile: Dockerfile
+    container_name: backend-3
+    environment:
+      - NODE_NAME=backend-3
+      - PORT=8003
+      - LATENCY_MS=${B3_LAT:-50}
+      - CPU_WORK=${B3_WORK:-20000}
+      - WINDOW_MS=3000
+    cpus: ${B3_CPUS:-1.0}
+    mem_limit: ${B3_MEM:-256m}
+    ports:
+      - "8003:8003"
+    networks:
+      - balanceador
+    depends_on:
+      postgres:
+        condition: service_healthy
 
-  recommender:
-    image: descartesresearch/teastore-recommender
-    container_name: ts-recommender
-    environment: {HOST_NAME: recommender, SERVICE_PORT: "8080", REGISTRY_HOST: registry, REGISTRY_PORT: "8080"}
-    depends_on: [registry]
-    restart: unless-stopped
-    networks: [teastore]
-
-  webui-1:
-    <<: *webui
-    container_name: webui-1
-    environment: {HOST_NAME: webui-1, SERVICE_PORT: "8080", REGISTRY_HOST: registry, REGISTRY_PORT: "8080"}
-    cpus: ${W1_CPUS:-0.5}
-    mem_limit: ${W1_MEM:-1g}
-    ports: ["8081:8080"]
-
-  webui-2:
-    <<: *webui
-    container_name: webui-2
-    environment: {HOST_NAME: webui-2, SERVICE_PORT: "8080", REGISTRY_HOST: registry, REGISTRY_PORT: "8080"}
-    cpus: ${W2_CPUS:-1.0}
-    mem_limit: ${W2_MEM:-1g}
-    ports: ["8082:8080"]
-
-  webui-3:
-    <<: *webui
-    container_name: webui-3
-    environment: {HOST_NAME: webui-3, SERVICE_PORT: "8080", REGISTRY_HOST: registry, REGISTRY_PORT: "8080"}
-    cpus: ${W3_CPUS:-2.0}
-    mem_limit: ${W3_MEM:-1g}
-    ports: ["8083:8080"]
-
+  # Static baseline (round_robin / least_conn)
   caddy:
     build:
-      context: ../caddy
+      context: ./caddy
       dockerfile: Dockerfile
-    container_name: ts-caddy
-    ports: ["8000:8000"]
+    container_name: caddy
+    ports:
+      - "8000:8000"
     volumes:
-      - ./Caddyfile:/app/Caddyfile:ro
-    depends_on: [webui-1, webui-2, webui-3]
-    restart: unless-stopped
-    networks: [teastore]
+      - ./balanceador-test/caddy/Caddyfile:/app/Caddyfile:ro
+    networks:
+      - balanceador
+    depends_on:
+      - backend-1
+      - backend-2
+      - backend-3
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: postgres
+    environment:
+      - POSTGRES_DB=tesis_db
+      - POSTGRES_USER=tesis_user
+      - POSTGRES_PASSWORD=tesis_password
+    expose:
+      - "5432"
+    cpus: 1.5
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tesis_user -d tesis_db"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    networks:
+      - balanceador
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
 
 networks:
-  teastore:
+  balanceador:
     driver: bridge
+
+volumes:
+  postgres_data:

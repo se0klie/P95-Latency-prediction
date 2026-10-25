@@ -1,0 +1,49 @@
+# TeaStore shared services, on the 'servicios' machine (10.10.1.6). No limits: they must never be the bottleneck.
+# Each service registers itself as <machine IP>:<published port>, so the WebUI replicas on other machines can reach it.
+# Deployed by cloudlab_teastore/desplegar.sh with DOCKER_HOST=tcp://10.10.1.6:2375
+x-comun: &comun
+  restart: unless-stopped
+  depends_on: [registry]
+
+services:
+  registry:
+    image: descartesresearch/teastore-registry
+    container_name: ts-registry
+    ports: ["10.10.1.6:10000:8080"]
+    restart: unless-stopped
+
+  db:
+    image: descartesresearch/teastore-db
+    container_name: ts-db
+    ports: ["10.10.1.6:3306:3306"]
+    restart: unless-stopped
+
+  persistence:
+    <<: *comun
+    image: descartesresearch/teastore-persistence
+    container_name: ts-persistence
+    depends_on: [registry, db]
+    environment: {HOST_NAME: 10.10.1.6, SERVICE_PORT: "1111", REGISTRY_HOST: 10.10.1.6, REGISTRY_PORT: "10000",
+                  DB_HOST: db, DB_PORT: "3306"}
+    ports: ["10.10.1.6:1111:8080"]
+
+  auth:
+    <<: *comun
+    image: descartesresearch/teastore-auth
+    container_name: ts-auth
+    environment: {HOST_NAME: 10.10.1.6, SERVICE_PORT: "2222", REGISTRY_HOST: 10.10.1.6, REGISTRY_PORT: "10000"}
+    ports: ["10.10.1.6:2222:8080"]
+
+  recommender:
+    <<: *comun
+    image: descartesresearch/teastore-recommender
+    container_name: ts-recommender
+    environment: {HOST_NAME: 10.10.1.6, SERVICE_PORT: "3333", REGISTRY_HOST: 10.10.1.6, REGISTRY_PORT: "10000"}
+    ports: ["10.10.1.6:3333:8080"]
+
+  image:
+    <<: *comun
+    image: descartesresearch/teastore-image
+    container_name: ts-image
+    environment: {HOST_NAME: 10.10.1.6, SERVICE_PORT: "4444", REGISTRY_HOST: 10.10.1.6, REGISTRY_PORT: "10000"}
+    ports: ["10.10.1.6:4444:8080"]

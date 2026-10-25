@@ -3,7 +3,8 @@ node_modules/
 .DS_Store
 dist/
 .venv
-/datos_cloudlab
-/resultados_cloudlab
+/datos_*
+/resultados_*
 datos_cloudlab_etiquetados.csv
 datos_cloudlab_etiquetados.csv.meta.json
+teastore_local/

@@ -1,17 +1,17 @@
-# ============================================
-# STAGE 1: Compilar Caddy en Linux
-# ============================================
+# syntax=docker/dockerfile:1
 FROM golang:1.26-alpine AS builder
-
 RUN apk add --no-cache git
-
 WORKDIR /caddy-src
 
+# 1. Download the dependencies first (only redone if go.mod or go.sum change)
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+
+# 2. Copy the code and compile, reusing the cache of already compiled code
 COPY . .
-
-# Compilar para Linux
-RUN go build -o caddy ./cmd/caddy
-
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go build -o caddy ./cmd/caddy
 # ============================================
 # STAGE 2: Imagen final (pequeña)
 # ============================================

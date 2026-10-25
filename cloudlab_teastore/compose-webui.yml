@@ -1,0 +1,21 @@
+# One TeaStore WebUI replica per backend machine, with this run's CPU and memory limits.
+# Deployed by cloudlab_teastore/comun.sh with DOCKER_HOST=tcp://<backend>:2375
+services:
+  webui:
+    image: descartesresearch/teastore-webui
+    container_name: ${NOMBRE}
+    environment:
+      HOST_NAME: ${IP_NODO}
+      SERVICE_PORT: "8080"
+      REGISTRY_HOST: ${IP_SERVICIOS}
+      REGISTRY_PORT: "10000"
+      # Java 11.0.11 does not detect cgroup v2 limits (Ubuntu 22.04), so we set them explicitly.
+      # CATALINA_OPTS is used because the image's setenv.sh overwrites JAVA_OPTS.
+      # Heap capped (not pre-allocated) and the main native areas capped too, so Java fits in the container.
+      CATALINA_OPTS: "-Xmx${W_HEAP_MB}m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=96m -XX:MaxDirectMemorySize=64m -Xss512k -XX:ActiveProcessorCount=${W_PROCS}"
+    cpus: ${W_CPUS:-1.0}
+    mem_limit: ${W_MEM:-1536m}
+    memswap_limit: ${W_MEM:-1536m}   # = mem_limit -> NO swap: a replica out of memory must fail, not crawl on disk
+    ports:
+      - "${IP_NODO}:8080:8080"   # only on the experiment's private LAN
+    restart: unless-stopped

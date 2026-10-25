@@ -1,5 +1,3 @@
-#!/usr/bin/env bash
-# Full initial deployment of TeaStore, from the 'carga' machine: bash cloudlab_teastore/desplegar.sh
 set -uo pipefail
 source cloudlab_teastore/comun.sh
 

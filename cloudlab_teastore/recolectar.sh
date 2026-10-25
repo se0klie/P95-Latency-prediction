@@ -1,15 +1,3 @@
-#!/usr/bin/env bash
-# TeaStore collection campaign (runs on 'carga', from the project root).
-# Usage:
-#   bash cloudlab_teastore/recolectar.sh                                   (all profiles and scenarios)
-#   PERFILES="p1" ESCENARIOS="picos" bash cloudlab_teastore/recolectar.sh  (a single run, e.g. as a trial)
-#   PERFILES="p1" REP_DESDE=2 REPS=1 bash cloudlab_teastore/recolectar.sh  (only repetition 2)
-# Each profile uses its own peak rate (5th column of the profiles file, visits/s, open load model).
-# MAX_TASA=<n> overrides it for every profile.
-#
-# The WebUI replicas are recreated, waited for and warmed up before EVERY run.
-# Runs that already exist in datos_teastore/ are skipped (useful after an interruption).
-# Produces datos_teastore/<scenario>_<profile>_<rep>.csv and resultados_teastore/<scenario>_<profile>_<rep>.json
 set -uo pipefail
 source cloudlab_teastore/comun.sh
 

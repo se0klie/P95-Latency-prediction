@@ -1,8 +1,3 @@
-#!/usr/bin/env bash
-# Calibration: runs a ramp with one profile and records BOTH the WebUI replicas and the shared services.
-# Goal: find the peak visit rate (MAX_TASA, visits/s, open load model) at which the weak replica
-# saturates, the intermediate one is stressed and the shared services still have room.
-#   MAX_TASA=30 PERFIL=p1 bash cloudlab_teastore/calibrar.sh
 set -uo pipefail
 source cloudlab_teastore/comun.sh
 PERFIL="${PERFIL:-p1}"; DURACION="${DURACION:-300}"

@@ -1,18 +1,3 @@
-"""
-Perfil CloudLab: balanceador de carga adaptativo con ML (tesis) - campaña TeaStore.
-
-Seis maquinas fisicas en una LAN privada (10.10.1.0/24):
-  carga     10.10.1.1  k6 + recolector + entrenamiento (controla todo el experimento)
-  caddy     10.10.1.2  balanceador
-  backend1  10.10.1.3  replica WebUI de TeaStore
-  backend2  10.10.1.4  replica WebUI de TeaStore
-  backend3  10.10.1.5  replica WebUI de TeaStore
-  servicios 10.10.1.6  servicios compartidos de TeaStore (registry, db, persistence, auth, image, recommender)
-
-Cada maquina instala Docker y expone su API SOLO en la LAN privada (puerto 2375),
-para que 'carga' pueda desplegar y medir los contenedores de todas las demas.
-Al terminar la instalacion se crea /tmp/setup-listo en cada maquina.
-"""
 import base64
 
 import geni.portal as portal

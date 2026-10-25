@@ -1,27 +1,3 @@
-/*
-  Realistic load for TeaStore, with the same 5 reproducible load patterns as carga.js.
-
-  Each iteration of a virtual user is one visit to the shop:
-    - Browser (70 %): home -> a category -> one or two products
-    - Buyer   (30 %): home -> login -> a category -> a product -> add to cart -> cart -> logout
-  Each user keeps its own cookies (k6 does this automatically), so the session works
-  whichever WebUI replica answers each request.
-
-  Two load models:
-    - OPEN (default, MODO=abierto): new visits START at a given rate (visits per second), whether
-      or not earlier ones have finished, like real users arriving at a shop. A slow replica cannot
-      hold back the traffic that reaches the others. The pattern scales MAX_TASA.
-    - CLOSED (MODO=cerrado): a fixed number of users, each starting a new visit only after the
-      previous one ends. The pattern scales MAX_VUS.
-
-  Usage:
-    k6 run -e ESCENARIO=rampa -e MAX_TASA=30 carga_teastore.js
-  Options:
-    -e MODO=abierto|cerrado  -e MAX_TASA=30 (visits/s)  -e MAX_VUS=2000 (open: user pool; closed: peak users)
-    -e DURACION=600  -e SEMILLA=42
-    -e BASE_URL=http://127.0.0.1:8000/tools.descartes.teastore.webui
-    -e PROB_COMPRA=0.3   (share of buyer visits)
-*/
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 

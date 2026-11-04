@@ -1,5 +1,6 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
+import { Rate } from 'k6/metrics';
 
 const ESCENARIO = __ENV.ESCENARIO || 'rampa';
 const DURACION = parseInt(__ENV.DURACION || '600', 10);
@@ -9,8 +10,10 @@ const MAX_VUS = parseInt(__ENV.MAX_VUS || (MODO === 'abierto' ? '2000' : '150'),
 const SEMILLA = parseInt(__ENV.SEMILLA || '42', 10);
 const BASE_URL = (__ENV.BASE_URL || 'http://127.0.0.1:8000/tools.descartes.teastore.webui').replace(/\/$/, '');
 const PROB_COMPRA = parseFloat(__ENV.PROB_COMPRA || '0.3');
+const SLA_MS = parseFloat(__ENV.SLA_MS || '500');
+const dentroSla = new Rate('dentro_sla');
+const registrar = (res) => dentroSla.add(res.status === 200 && res.timings.duration <= SLA_MS);
 
-// ---------------------------------------------------------------- load patterns (same as carga.js)
 function generador(semilla) {
   let s = semilla >>> 0;
   return () => {
@@ -18,7 +21,6 @@ function generador(semilla) {
     return s / 4294967296;
   };
 }
-// Level of the pattern: visits/s in the open model, users in the closed model
 const PICO = MODO === 'abierto' ? MAX_TASA : MAX_VUS;
 const vus = (fraccion) => Math.max(1, Math.round(fraccion * PICO));
 
@@ -70,28 +72,26 @@ const escenario = MODO === 'abierto'
 
 export const options = {
   scenarios: { carga: escenario },
-  // Loose thresholds: for data collection we WANT to see saturation, not abort on it
+  summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(90)', 'p(95)', 'p(99)'],
   thresholds: {
     http_req_failed: ['rate<0.9'],
-    // Always-true thresholds: they only make k6 report each page type separately in its summary
     ...Object.fromEntries(['home', 'category', 'product', 'login_page', 'login', 'add_to_cart', 'cart', 'logout']
       .flatMap((n) => [[`http_req_duration{name:${n}}`, ['max>=0']], [`http_req_failed{name:${n}}`, ['rate>=0']]])),
   },
 };
 
-// ---------------------------------------------------------------- shop visit
 const PARAMS_SIN_CUERPO = { timeout: '10s', responseType: 'none' };
-let categorias = [];   // per virtual user: category ids found on the home page
-let productos = {};    // per virtual user: category id -> product ids found on its page
-
+let categorias = [];  
+let productos = {};    
 const elegir = (lista) => lista[Math.floor(Math.random() * lista.length)];
-const pausa = () => sleep(0.2 + Math.random() * 0.8);  // think time between pages
+const pausa = () => sleep(0.2 + Math.random() * 0.8); 
 
 function pagina(ruta, nombre, conCuerpo = false) {
   const params = conCuerpo ? { timeout: '10s', tags: { name: nombre } }
                            : { ...PARAMS_SIN_CUERPO, tags: { name: nombre } };
   const res = http.get(`${BASE_URL}${ruta}`, params);
   check(res, { 'status 200': (r) => r.status === 200 });
+  registrar(res);
   return res;
 }
 
@@ -104,20 +104,18 @@ function ids(cuerpo, patron) {
 function visitarCategoria() {
   if (categorias.length === 0) return null;
   const cat = elegir(categorias);
-  const conCuerpo = !productos[cat];               // parse product links only the first time
+  const conCuerpo = !productos[cat];             
   const res = pagina(`/category?category=${cat}&page=1`, 'category', conCuerpo);
   if (conCuerpo) productos[cat] = ids(res.body, /product\?id=(\d+)/g);
   return productos[cat] && productos[cat].length ? elegir(productos[cat]) : null;
 }
 
 export default function () {
-  // Home (always). The first time, read the category links from it.
   const inicio = pagina('/', 'home', categorias.length === 0);
   if (categorias.length === 0) categorias = ids(inicio.body, /category\?category=(\d+)/g);
   pausa();
 
   if (Math.random() >= PROB_COMPRA) {
-    // ---- Browser: a category and one or two products
     const prod = visitarCategoria();
     pausa();
     if (prod) {
@@ -131,14 +129,14 @@ export default function () {
     return;
   }
 
-  // ---- Buyer: login, choose a product, add it to the cart, check the cart, logout
-  const usuario = `user${(__VU % 90) + 1}`;   // TeaStore's generated users: user1, user2, ...
+  const usuario = `user${(__VU % 90) + 1}`;   
   pagina('/login', 'login_page');
   pausa();
   const login = http.post(`${BASE_URL}/loginAction`,
     { username: usuario, password: 'password', signin: 'Sign in' },
     { ...PARAMS_SIN_CUERPO, tags: { name: 'login' } });
   check(login, { 'status 200': (r) => r.status === 200 });
+  registrar(login);
   pausa();
 
   const prod = visitarCategoria();
@@ -150,6 +148,7 @@ export default function () {
       { productid: prod, addToCart: 'Add to Cart' },
       { ...PARAMS_SIN_CUERPO, tags: { name: 'add_to_cart' } });
     check(carrito, { 'status 200': (r) => r.status === 200 });
+    registrar(carrito);
     pausa();
     pagina('/cart', 'cart');
     pausa();
@@ -158,6 +157,7 @@ export default function () {
   const salida = http.post(`${BASE_URL}/loginAction`, { logout: '' },
     { ...PARAMS_SIN_CUERPO, tags: { name: 'logout' } });
   check(salida, { 'status 200': (r) => r.status === 200 });
+  registrar(salida);
 }
 
 export function setup() {

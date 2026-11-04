@@ -29,7 +29,6 @@ for perfil in $PERFILES; do
       aplicar_perfil "$perfil" > /dev/null 2>&1 || { echo "Profile $perfil failed to start; skipped"; continue 2; }
       caddy_ok || { echo "Caddy is not answering on $IP_CADDY:8000"; exit 1; }
       echo "=== $nombre | peak $tasa visits/s | ${DURACION}s ==="
-      # shellcheck disable=SC2046
       python scripts/colector_teastore.py --nodos $(nodos_colector) \
         --caddy "http://$IP_CADDY:9200/estadisticas" \
         --salida "datos_teastore/${nombre}.csv" > "datos_teastore/${nombre}.log" 2>&1 &

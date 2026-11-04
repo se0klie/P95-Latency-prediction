@@ -39,7 +39,7 @@ def construir_features(g):
     sin_dato = (g["estadisticas_ok"].fillna(0) == 0) | (g["solicitudes_ventana"].fillna(0) == 0)
     g["lectura_fallida"] = sin_dato.astype(int)
     for col in ("latencia_p95_ms", "latencia_avg_ms", "tasa_error"):
-        g[col] = g[col].where(~sin_dato)          # no requests -> no latency, carry the last one
+        g[col] = g[col].where(~sin_dato)         
     g["throttle_pct"] = g["throttle_docker"]
     cols = ["cpu_pct_limite", "mem_pct_limite", "inflight", "rps", "latencia_avg_ms",
             "latencia_p95_ms", "tasa_error", "throttle_pct", "cpu_limite"]
@@ -84,7 +84,7 @@ def main():
     d0 = cargar(a.datos)
     grupos = []
     for _, g in d0.groupby(["corrida", "contenedor"]):
-        g = g[g["t_s"] <= a.duracion + a.margen]          # trim the end of the run (k6 stopping)
+        g = g[g["t_s"] <= a.duracion + a.margen]       
         grupos.append(construir_target(construir_features(g), a.horizonte))
     d = pd.concat(grupos, ignore_index=True)
     sin_futuro = d["lat_futura_ms"].isna()

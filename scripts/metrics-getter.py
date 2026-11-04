@@ -10,13 +10,10 @@ import docker
 
 COLUMNAS = [
     "timestamp", "contenedor",
-    # Docker (outside view)
     "cpu_nucleos", "cpu_pct_limite", "mem_mb", "mem_pct_limite",
     "red_rx_kb", "red_tx_kb", "procesos",
-    # Backend /metrics (inside view)
     "cpu_pct_app", "inflight", "rps", "latencia_avg_ms", "latencia_p95_ms", "tasa_error",
     "throttle_pct", "cpu_limite_app", "config",
-    # Docker (outside view) — siempre disponible, aunque el nodo esté demasiado ocupado para responder
     "throttle_docker",
 ]
 

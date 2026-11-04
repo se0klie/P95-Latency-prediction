@@ -281,6 +281,7 @@ func (Handler) CaddyModule() caddy.ModuleInfo {
 func (h *Handler) Provision(ctx caddy.Context) error {
 	// Initialize dynamic max connections
 	h.provisionDynamic()
+	iniciarEstadisticas()
 
 	eventAppIface, err := ctx.App("events")
 	if err != nil {
@@ -749,12 +750,10 @@ func (h *Handler) proxyLoopIteration(r *http.Request, origReq *http.Request, w h
 	proxyErr = h.reverseProxy(wrappedW, r, origReq, repl, dialInfo, next)
 	rttMs := time.Since(rttStart).Seconds() * 1000
 
-	// Leer métricas del nodo
 	cpuStr := wrappedW.headers.Get("X-Node-CPU")
 	memoryStr := wrappedW.headers.Get("X-Node-Memory")
 	connectionsStr := wrappedW.headers.Get("X-Node-Connections")
 
-	// Parsear valores
 	var cpu, memory, connections float64
 	if cpuStr != "" {
 		cpu, _ = strconv.ParseFloat(cpuStr, 64)
@@ -766,7 +765,6 @@ func (h *Handler) proxyLoopIteration(r *http.Request, origReq *http.Request, w h
 		connections, _ = strconv.ParseFloat(connectionsStr, 64)
 	}
 
-	// Log de debug
 	if c := h.logger.Check(zapcore.DebugLevel, "node metrics received"); c != nil {
 		c.Write(
 			zap.Float64("rtt_ms", rttMs),
@@ -776,12 +774,19 @@ func (h *Handler) proxyLoopIteration(r *http.Request, origReq *http.Request, w h
 		)
 	}
 
-	// Ajustar el límite del nodo que respondió
 	failed := proxyErr != nil && !errors.Is(proxyErr, context.Canceled)
 	if _, ok := proxyErr.(roundtripSucceededError); ok {
 		failed = false
 	}
+
 	h.adjustUpstreamLimit(upstream, rttMs, cpu, memory, connections, failed)
+	falloEst := proxyErr != nil 
+	if v, ok := repl.Get("http.reverse_proxy.status_code"); ok {
+		if codigo, ok := v.(int); ok && codigo >= 500 {
+			falloEst = true
+		}
+	}
+	registrarSolicitud(upstream, rttMs, falloEst)
 	if proxyErr == nil {
 		return true, nil
 	}

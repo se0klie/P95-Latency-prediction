@@ -5,6 +5,7 @@ dist/
 .venv
 /datos_*
 /resultados_*
-datos_cloudlab_etiquetados.csv
-datos_cloudlab_etiquetados.csv.meta.json
 teastore_local/
+/modelo_teastore
+/evaluacion
+/dataset/

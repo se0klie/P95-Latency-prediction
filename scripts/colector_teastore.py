@@ -13,7 +13,7 @@ import docker
 RAIZ = os.getcwd()
 _spec = importlib.util.spec_from_file_location("colector", os.path.join(RAIZ, "scripts", "metrics-getter.py"))
 colector = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(colector)  # same Docker measurement functions as before
+_spec.loader.exec_module(colector) 
 
 COLUMNAS = [
     "timestamp", "contenedor", "upstream", "config",

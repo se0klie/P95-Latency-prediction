@@ -1,80 +1,111 @@
-# CADDY_BALANCER
+Balanceador de carga consciente de la latencia, construido sobre una versión modificada del proxy inverso [Caddy](https://caddyserver.com). Un modelo de machine learning (XGBoost) predice la latencia p95 de cada backend 3 s en el futuro a partir de sus métricas de recursos y tráfico. Caddy envía cada petición a la réplica con menor latencia predicha, eligiendo entre dos candidatas al azar (*power of two choices*).
 
-A latency-aware load balancer built on a modified [Caddy](https://caddyserver.com) reverse proxy. A machine-learning model (XGBoost) predicts each backend's 3s in the future from its resource and traffic metrics. Caddy then sends each request to the replica with the lower predicted latency, picking between two random candidates (*power of two choices*).
+El sistema se compara con las políticas `round_robin` y `least_conn` que trae Caddy. La aplicación de prueba es [TeaStore](https://github.com/DescartesResearch/TeaStore), desplegada en [CloudLab](https://www.cloudlab.us) con tres réplicas del WebUI con distintos límites de CPU y memoria.
 
-The system is evaluated against Caddy's built-in `round_robin` and `least_conn` policies. The test app is [TeaStore](https://github.com/DescartesResearch/TeaStore), deployed on [CloudLab](https://www.cloudlab.us) with three WebUI replicas that have different CPU and memory limits.
-
-## Architecture
+## Arquitectura
 
 ```
             ┌──────────── carga (10.10.1.1) ────────────┐
-            │ k6 load generator · collector · predictor │
+            │ generador k6 · colector · predictor       │
             │            predictor :9100/predicciones   │
             └───────────────┬───────────────▲───────────┘
-                     HTTP :8000             │ GET predictions (every 1 s)
+                     HTTP :8000             │ GET predicciones (cada 1 s)
                             ▼               │
                  ┌──── caddy (10.10.1.2) ───┴──┐
-                 │ modified Caddy               │
+                 │ Caddy modificado             │
                  │ lb_policy prediccion         │
-                 │ stats endpoint :9200         │
+                 │ estadísticas :9200           │
                  └───┬──────────┬──────────┬────┘
                      ▼          ▼          ▼
-               backend1     backend2     backend3      TeaStore WebUI replicas (:8080)
-              10.10.1.3    10.10.1.4    10.10.1.5      different CPU/memory limits
+               backend1     backend2     backend3      réplicas TeaStore  (:8080)
+              10.10.1.3    10.10.1.4    10.10.1.5      distintos límites de CPU/memoria
                      └──────────┼──────────┘
                                 ▼
-                    servicios (10.10.1.6): registry, db, persistence,
-                    auth, image, recommender
+                    servicios (10.10.1.6): db
 ```
 
-1. Caddy records per-upstream statistics (in-flight requests, RPS, average and p95 latency, error rate) over a 3 s window. It serves them at `:9200/estadisticas`.
-2. The collector combines these statistics with Docker metrics (CPU, memory, throttling) for each replica.
-3. The predictor turns that time series into features and runs the XGBoost model. 
-4. The `prediccion` selection policy in Caddy fetches the predictions every second. For each request it picks the better of two random upstreams. If the predictions are stale or tied, it uses the one with fewer in-flight requests.
+1. Caddy registra estadísticas por upstream (peticiones en curso, RPS, latencia promedio y p95, tasa de error) en una ventana de 3 s y las publica en `:9200/estadisticas`.
+2. El colector combina esas estadísticas con las métricas de Docker (CPU, memoria, throttling) de cada réplica.
+3. El predictor convierte esa serie de tiempo en features y ejecuta el modelo XGBoost.
+4. La política `prediccion` de Caddy consulta las predicciones cada segundo. Para cada petición elige la mejor de dos réplicas al azar. Si las predicciones están desactualizadas o empatan, usa la que tenga menos peticiones en curso.
 
-## layout
+## Cómo replicar el levantamiento del dataset
 
-| Path | Contents | 
-|---|---|---|
-| `caddy/` | Fork of the Caddy source with the custom load-balancing code 
-| `cloudlab_teastore/` | CloudLab profile, Docker Compose files, Caddyfiles and shell scripts that run the experiments 
-| `scripts/` | Load generator, metric collectors, dataset labelling and results analysis 
-| `model.py` | Trains the XGBoost latency model 
-| `predict.py` | Runs the trained model offline on a collector CSV, to check it
+Estos pasos reproducen desde cero el dataset crudo (`datos_teastore/`) y el dataset etiquetado (`datos_teastore_etiquetados.csv`). Todo se ejecuta en el nodo `carga` (10.10.1.1), que controla las otras cinco máquinas por su API remota de Docker en el puerto `2375`.
 
-### `caddy/` — modified Caddy
+### 1. Crear el experimento en CloudLab
 
-This is the regular Caddy v2 source tree. All the changes are in `caddy/modules/caddyhttp/reverseproxy/`:
+1. En CloudLab, ir a **Experiments → Create Experiment Profile** y subir `cloudlab_teastore/profile.py` (o pegarlo como script geni-lib).
+2. Instanciar el perfil. Los parámetros son opcionales:
+   - `tipo_hw`: tipo de hardware para todos los nodos (vacío = cualquiera disponible).
+   - `tipo_hw_backends`: tres tipos separados por coma para `backend1,backend2,backend3`, si se quiere heterogeneidad real de hardware (deben ser del mismo cluster).
+   - `tipo_hw_servicios`: una máquina con muchos núcleos para los servicios compartidos de TeaStore, para que nunca sean el cuello de botella.
+3. Esperar a que los 6 nodos estén *Ready*. El script de arranque del perfil instala Docker (API en `tcp://<ip>:2375`), escribe `/etc/hosts`, y en `carga` además instala Python, `rsync`, `jq` y descarga la imagen `grafana/k6`. La instalación de un nodo terminó cuando existe `/tmp/setup-listo`; el log está en `/tmp/setup.log`:
 
-| File | Purpose |
-|---|---|
-| `seleccion_prediccion.go` | `lb_policy prediccion`: fetches latency predictions from an HTTP endpoint and selects an upstream with power of two choices. If there is no usable prediction, it falls back to fewer in-flight requests. |
-| `estadisticas.go` | Records the duration and result of each request per upstream. Serves 3 s window stats as JSON at `/estadisticas` on `STATS_ADDR` (default `:9200`). |
-| `dinamico.go` |  Experimental per-node connection limit using AIMD (additive increase, multiplicative decrease). The limit follows a weighted health score of RTT, CPU, memory and connections. |
-| `caddyfile.go` | Caddyfile parsing for the dynamic-limit options (`weight_*`, `high_threshold`, `low_threshold`, `rtt_ref_ms`, `conn_ref`, `adjust_interval_ms`, `initial_conns`). |
-| `reverseproxy.go`, `hosts.go` | Adds handler fields and hooks for the dynamic limit and statistics. Adds the per-upstream `dynLimit` used by `Full()`. |
+```bash
+ssh <usuario>@<host-de-carga> 'ls /tmp/setup-listo && tail -n 5 /tmp/setup.log'
+```
 
+Se puede repetir en cada nodo, o simplemente correr `desplegar.sh`, que avisa si Docker no responde en alguna máquina.
 
-### `cloudlab_teastore/` —  infrastructure
+### 2. Copiar el proyecto a `carga`
 
-| File | Purpose |
-|---|---|
-| `profile.py` | CloudLab (geni-lib) profile. Creates 6 Ubuntu 22.04 nodes on a LAN (`carga`, `caddy`, `backend1-3`, `servicios`) and installs Docker with the API open on `:2375`. On `carga` it also installs Python, k6 and rsync. Hardware types can be chosen as parameters. |
-| `comun.sh` | Shared variables (node IPs, ports, paths) and helpers: `dk` (remote Docker), profile parsing, `aplicar_perfil`, `k6_run`, `caddy_ok`, etc. Sourced by every other script. |
-| `desplegar.sh` | One-time deployment: checks Docker, starts the shared TeaStore services, starts the WebUI replicas, builds the Caddy fork, and runs an end-to-end test. |
-| `modo_caddy.sh` | Switches Caddy between `rr`/`baseline`, `lc` and `ml` by copying the matching Caddyfile and restarting the container. |
-| `Caddyfile` / `Caddyfile.lc` / `Caddyfile.ml` | `round_robin`, `least_conn` and `prediccion` configurations. |
-| `calibrar.sh` | Runs a ramp test on one profile to find the load at which the weakest replica saturates. Writes to `calibracion/`. |
-| `recolectar.sh` | Data-collection campaign: for each profile × scenario × repetition, runs k6 while the collector logs metrics to `datos_teastore/` and `resultados_teastore/`. |
-| `predictor_teastore.py` | Online predictor service. Polls Docker and Caddy stats, builds features, runs the model, and serves predictions on `:9100/predicciones`. |
-| `evaluar.sh` | Evaluation campaign: runs every profile × scenario × balancer (`rr`, `lc`, `ml`) × repetition. For `ml` it starts the predictor. Writes to `datos_eval/` and `resultados_eval/`. |
+Desde tu máquina, copiar el repositorio (el fork de Caddy se compila en el nodo `caddy` a partir de esta copia, usando la API remota de Docker):
 
-### `scripts/` — data and analysis tools
+```bash
+rsync -az --exclude .git --exclude .venv ./ <usuario>@<host-de-carga>:~/P95-Latency-prediction/
+```
 
-| File | Purpose |
-|---|---|
-| `carga_teastore.js` | k6 script that simulates TeaStore user sessions (browsing; buys with probability `PROB_COMPRA`). Load scenarios: `constante`, `rampa`, `picos`, `rafagas`, `onda`. Uses open or closed models, a seeded RNG and an SLA metric (`dentro_sla`). |
-| `perfiles_teastore.txt` | 12 heterogeneous node profiles (`p1`–`p12`). Each has three replicas `cpus:memory` and a peak rate in visits/s. |
-| `metrics-getter.py` | Collects Docker metrics (CPU, memory, network, processes, throttling) for a set of containers. |
-| `colector_teastore.py` | Combines Docker metrics from each backend with Caddy's `/estadisticas` into one CSV per run. |
-| `analizar_eval.py` | Reads the evaluation results and writes the comparison tables in `evaluacion/` (p95/p99/avg latency, SLA %, throughput, errors, CPU use and imbalance). |
+Luego, en `carga`, crear el entorno de Python. **Todos los scripts se ejecutan desde la raíz del repositorio**, porque usan rutas relativas (`cloudlab_teastore/comun.sh`, `scripts/...`):
+
+```bash
+ssh <usuario>@<host-de-carga>
+cd ~/P95-Latency-prediction
+python3 -m venv .venv
+source .venv/bin/activate
+pip install docker pandas numpy
+```
+
+### 3. Desplegar TeaStore y Caddy
+
+```bash
+bash cloudlab_teastore/desplegar.sh
+```
+
+Hace seis pasos:
+
+1. Verifica Docker en todas las máquinas.
+2. Elimina contenedores de una campaña anterior.
+3. Levanta los servicios compartidos en `servicios` (registry, db, persistence, auth, image, recommender) y espera a que persistence devuelva categorías. Si reporta **0 categorías**, abrir `http://10.10.1.3:8080/tools.descartes.teastore.webui/status` y generar la base de datos desde ahí.
+4. Descarga la imagen del WebUI en los tres backends y aplica el perfil `p1`.
+5. Compila el Caddy modificado (varios minutos la primera vez) y lo arranca en modo `round_robin` (baseline).
+6. Envía peticiones de prueba a través de Caddy e imprime `:9200/estadisticas`. Si el JSON muestra los tres upstreams, todo está listo.
+
+El dataset siempre se recolecta con Caddy en **modo baseline (`round_robin`)**, para que la carga que recibe cada réplica no dependa del modelo. Si se cambió de modo, volver con:
+
+```bash
+bash cloudlab_teastore/modo_caddy.sh baseline
+```
+
+### 4. (Opcional) Calibrar la tasa pico
+
+La 5.ª columna de `scripts/profiles.txt` es la carga pico (visitas/s) de cada perfil. Se eligió para que la réplica más débil se sature cerca del pico mientras los servicios compartidos siguen holgados. Si tu hardware es distinto, recalibrar:
+
+```bash
+PERFIL=p1 DURACION=300 bash cloudlab_teastore/calibrar.sh
+```
+
+Ejecuta una rampa escalonada hasta `MAX_TASA` (por defecto, la tasa del perfil) e imprime, por cada tramo de 30 s, la latencia p95, el % de CPU sobre el límite, los RPS y la tasa de error de cada réplica, además del CPU de los servicios compartidos. Elegir la tasa en la que la latencia p95 de la réplica más débil sube claramente y escribirla en la columna 5. Los datos crudos quedan en `calibracion/`.
+
+### 5. Ejecutar la campaña de recolección
+
+```bash
+bash cloudlab_teastore/recolectar.sh
+```
+
+Para cada **perfil × repetición × escenario**:
+
+1. Vuelve a desplegar las tres réplicas del WebUI con los límites de CPU/memoria del perfil (heap de la JVM = `HEAP_PCT`% de la memoria) y las calienta a través de Caddy.
+2. Arranca `scripts/colector_teastore.py`, que escribe una fila por réplica por segundo: métricas de Docker (CPU, memoria, throttling) + estadísticas de Caddy en ventana de 3 s (peticiones en curso, RPS, latencia promedio/p95, tasa de error).
+3. Ejecuta k6 (`scripts/carga_teastore.js`) con la forma de carga del escenario, pico = tasa del perfil y semilla = número de repetición.
+4. Detiene el colector y espera `ENFRIAMIENTO` segundos.

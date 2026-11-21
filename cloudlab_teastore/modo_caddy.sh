@@ -1,11 +1,9 @@
 set -euo pipefail
 source cloudlab_teastore/comun.sh
-MODO="${1:?Usage: modo_caddy.sh baseline|rr|lc|ml}"
+MODO="${1:-rr}"
 case "$MODO" in
   baseline|rr) archivo="$DIR_CL/Caddyfile" ;;
-  lc)       archivo="$DIR_CL/Caddyfile.lc" ;;
-  ml)       archivo="$DIR_CL/Caddyfile.ml" ;;
-  *) echo "Unknown mode: $MODO"; exit 1 ;;
+  *) echo "Unknown mode: $MODO (only rr/baseline is available)"; exit 1 ;;
 esac
 dk "$IP_CADDY" cp "$archivo" caddy:/app/Caddyfile
 dk "$IP_CADDY" restart caddy > /dev/null

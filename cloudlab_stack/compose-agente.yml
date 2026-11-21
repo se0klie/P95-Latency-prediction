@@ -1,0 +1,11 @@
+services:
+  agente:
+    build: ./agente
+    container_name: agente
+    environment:
+      CGROUP: /host_cgroup/teastore.slice
+    volumes:
+      - /sys/fs/cgroup:/host_cgroup:ro
+    ports:
+      - "${IP_NODO}:9300:9300"
+    restart: unless-stopped

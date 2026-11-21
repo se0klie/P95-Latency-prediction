@@ -1,0 +1,74 @@
+x-servicio: &servicio
+  cgroup_parent: teastore.slice
+  restart: unless-stopped
+  depends_on: [registry]
+
+services:
+  registry:
+    image: descartesresearch/teastore-registry
+    container_name: st-registry
+    cgroup_parent: teastore.slice
+    restart: unless-stopped
+    environment:
+      CATALINA_OPTS: "-Xmx${H_REG}m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=32m -Xss512k -XX:ActiveProcessorCount=${PROCS}"
+
+  persistence:
+    <<: *servicio
+    image: descartesresearch/teastore-persistence
+    container_name: st-persistence
+    environment:
+      HOST_NAME: persistence
+      SERVICE_PORT: "8080"
+      REGISTRY_HOST: registry
+      REGISTRY_PORT: "8080"
+      DB_HOST: ${IP_DB}
+      DB_PORT: "3306"
+      CATALINA_OPTS: "-Xmx${H_PERS}m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k -XX:ActiveProcessorCount=${PROCS}"
+
+  auth:
+    <<: *servicio
+    image: descartesresearch/teastore-auth
+    container_name: st-auth
+    environment:
+      HOST_NAME: auth
+      SERVICE_PORT: "8080"
+      REGISTRY_HOST: registry
+      REGISTRY_PORT: "8080"
+      CATALINA_OPTS: "-Xmx${H_AUTH}m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k -XX:ActiveProcessorCount=${PROCS}"
+
+  image:
+    <<: *servicio
+    image: descartesresearch/teastore-image
+    container_name: st-image
+    environment:
+      HOST_NAME: image
+      SERVICE_PORT: "8080"
+      REGISTRY_HOST: registry
+      REGISTRY_PORT: "8080"
+      CATALINA_OPTS: "-Xmx${H_IMG}m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k -XX:ActiveProcessorCount=${PROCS}"
+
+  recommender:
+    <<: *servicio
+    image: descartesresearch/teastore-recommender
+    container_name: st-recommender
+    environment:
+      HOST_NAME: recommender
+      SERVICE_PORT: "8080"
+      REGISTRY_HOST: registry
+      REGISTRY_PORT: "8080"
+      CATALINA_OPTS: "-Xmx${H_REC}m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k -XX:ActiveProcessorCount=${PROCS}"
+
+  webui:
+    <<: *servicio
+    image: descartesresearch/teastore-webui
+    container_name: ${NOMBRE}
+    depends_on: [registry, persistence, auth, image, recommender]
+    environment:
+      HOST_NAME: webui
+      SERVICE_PORT: "8080"
+      REGISTRY_HOST: registry
+      REGISTRY_PORT: "8080"
+      CATALINA_OPTS: "-Xmx${H_WEBUI}m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=96m -XX:MaxDirectMemorySize=64m -Xss512k -XX:ActiveProcessorCount=${PROCS}"
+    ports:
+      - "${IP_NODO}:8080:8080"  
+      

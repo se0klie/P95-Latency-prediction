@@ -1,4 +1,3 @@
-# Your Caddy fork. The Caddyfile is not mounted: modo_caddy.sh copies it into the container (docker cp).
 services:
   caddy:
     build:
@@ -7,5 +6,5 @@ services:
     container_name: caddy
     ports:
       - "10.10.1.2:8000:8000"
-      - "10.10.1.2:9200:9200"   # per-replica statistics (/estadisticas), read by the collector and the predictor
+      - "10.10.1.2:9200:9200" 
     restart: unless-stopped

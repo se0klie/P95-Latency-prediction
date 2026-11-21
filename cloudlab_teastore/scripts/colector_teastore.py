@@ -42,18 +42,31 @@ def vigilar_docker(nombre, host_docker):
         try:
             c = cliente.containers.get(nombre)
             lim = colector.limite_cpu(c, nucleos_host)
+            host_config = c.attrs["HostConfig"]
+            cpu_limite_configurado = bool(
+                host_config.get("NanoCpus")
+                or (host_config.get("CpuQuota") and host_config.get("CpuPeriod"))
+            )
+            mem_limite_mb = host_config.get("Memory", 0) / 1024**2
             cfg = config_contenedor(c)
             for s in c.stats(stream=True, decode=True):
                 if not s.get("precpu_stats", {}).get("system_cpu_usage"):
                     continue
                 cpu = colector.calcular_cpu(s)
                 mem_mb, mem_pct = colector.calcular_memoria(s)
+                throttle_frenados, throttle_periodos = colector.contadores_throttle(s)
                 with bloqueo:
                     ultimo_docker[nombre] = {
                         "config": cfg, "cpu_nucleos": round(cpu, 4),
                         "cpu_pct_limite": round(100 * cpu / lim, 2), "cpu_limite": lim,
+                        "cpu_limite_configurado": cpu_limite_configurado,
+                        "cpu_limite_host": nucleos_host,
                         "mem_mb": round(mem_mb, 2), "mem_pct_limite": round(mem_pct, 2),
-                        "throttle_docker": colector.calcular_throttle(s)}
+                        "mem_limite_mb": mem_limite_mb,
+                        "throttle_docker": round(100 * throttle_frenados / throttle_periodos, 2)
+                        if throttle_periodos else 0.0,
+                        "throttle_frenados": throttle_frenados,
+                        "throttle_periodos": throttle_periodos}
         except Exception as e:
             print(f"[{nombre}] Docker stream interrupted ({e}); reconnecting...", flush=True)
             time.sleep(1)

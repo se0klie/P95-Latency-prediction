@@ -56,11 +56,16 @@ def calcular_red(s):
 
 
 def calcular_throttle(s):
+    frenados, periodos = contadores_throttle(s)
+    return round(100 * frenados / periodos, 2) if periodos > 0 else 0.0
+
+
+def contadores_throttle(s):
     act = s["cpu_stats"].get("throttling_data", {}) or {}
     pre = s["precpu_stats"].get("throttling_data", {}) or {}
-    dp = act.get("periods", 0) - pre.get("periods", 0)
-    dt = act.get("throttled_periods", 0) - pre.get("throttled_periods", 0)
-    return round(100 * dt / dp, 2) if dp > 0 else 0.0
+    periodos = max(act.get("periods", 0) - pre.get("periods", 0), 0)
+    frenados = max(act.get("throttled_periods", 0) - pre.get("throttled_periods", 0), 0)
+    return frenados, periodos
 
 
 def leer_metricas_app(url):

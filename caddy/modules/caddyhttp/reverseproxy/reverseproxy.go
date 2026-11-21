@@ -248,25 +248,6 @@ type Handler struct {
 	ctx    caddy.Context
 	logger *zap.Logger
 	events *caddyevents.App
-
-	// Dynamic max connections control
-	DynamicMaxConns bool    `json:"dynamic_max_conns,omitempty"`
-	MaxConnections  int     `json:"max_connections,omitempty"`
-	Alpha           float64 `json:"alpha,omitempty"`
-	Beta            float64 `json:"beta,omitempty"`
-	WindowSize      int     `json:"window_size,omitempty"`
-
-	// Pesos y parámetros del health score (configurables sin recompilar)
-	WeightRTT        float64 `json:"weight_rtt,omitempty"`
-	WeightCPU        float64 `json:"weight_cpu,omitempty"`
-	WeightMem        float64 `json:"weight_mem,omitempty"`
-	WeightConn       float64 `json:"weight_conn,omitempty"`
-	HighThreshold    float64 `json:"high_threshold,omitempty"`
-	LowThreshold     float64 `json:"low_threshold,omitempty"`
-	RTTRefMs         float64 `json:"rtt_ref_ms,omitempty"`
-	ConnRef          float64 `json:"conn_ref,omitempty"`
-	AdjustIntervalMs int     `json:"adjust_interval_ms,omitempty"`
-	InitialConns     int     `json:"initial_conns,omitempty"`
 }
 
 // CaddyModule returns the Caddy module information.
@@ -279,8 +260,7 @@ func (Handler) CaddyModule() caddy.ModuleInfo {
 
 // Provision ensures that h is set up properly before use.
 func (h *Handler) Provision(ctx caddy.Context) error {
-	// Initialize dynamic max connections
-	h.provisionDynamic()
+	// per-upstream statistics served on STATS_ADDR (used to collect the dataset)
 	iniciarEstadisticas()
 
 	eventAppIface, err := ctx.App("events")
@@ -619,27 +599,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyht
 	return nil
 }
 
-//IMPLEMENTED
-
-type responseWriterWrapper struct {
-	http.ResponseWriter
-	headers http.Header
-}
-
-func (w *responseWriterWrapper) WriteHeader(statusCode int) {
-	// Capturar headers ANTES de escribir
-	w.headers = w.ResponseWriter.Header().Clone()
-	w.ResponseWriter.WriteHeader(statusCode)
-}
-
-func (w *responseWriterWrapper) Write(b []byte) (int, error) {
-	return w.ResponseWriter.Write(b)
-}
-
-func (w *responseWriterWrapper) Header() http.Header {
-	return w.ResponseWriter.Header()
-}
-
 // proxyLoopIteration implements an iteration of the proxy loop. Despite the enormous amount of local state
 // that has to be passed in, we brought this into its own method so that we could run defer more easily.
 // It returns true when the loop is done and should break; false otherwise. The error value returned should
@@ -741,46 +700,12 @@ func (h *Handler) proxyLoopIteration(r *http.Request, origReq *http.Request, w h
 		normalizeWebsocketHeaders(r.Header)
 	}
 
-	wrappedW := &responseWriterWrapper{
-		ResponseWriter: w,
-		headers:        make(http.Header),
-	}
-
+	// proxy the request to that upstream, timing it for the statistics
 	rttStart := time.Now()
-	proxyErr = h.reverseProxy(wrappedW, r, origReq, repl, dialInfo, next)
+	proxyErr = h.reverseProxy(w, r, origReq, repl, dialInfo, next)
 	rttMs := time.Since(rttStart).Seconds() * 1000
 
-	cpuStr := wrappedW.headers.Get("X-Node-CPU")
-	memoryStr := wrappedW.headers.Get("X-Node-Memory")
-	connectionsStr := wrappedW.headers.Get("X-Node-Connections")
-
-	var cpu, memory, connections float64
-	if cpuStr != "" {
-		cpu, _ = strconv.ParseFloat(cpuStr, 64)
-	}
-	if memoryStr != "" {
-		memory, _ = strconv.ParseFloat(memoryStr, 64)
-	}
-	if connectionsStr != "" {
-		connections, _ = strconv.ParseFloat(connectionsStr, 64)
-	}
-
-	if c := h.logger.Check(zapcore.DebugLevel, "node metrics received"); c != nil {
-		c.Write(
-			zap.Float64("rtt_ms", rttMs),
-			zap.Float64("cpu_percent", cpu),
-			zap.Float64("memory_mb", memory),
-			zap.Float64("connections", connections),
-		)
-	}
-
-	failed := proxyErr != nil && !errors.Is(proxyErr, context.Canceled)
-	if _, ok := proxyErr.(roundtripSucceededError); ok {
-		failed = false
-	}
-
-	h.adjustUpstreamLimit(upstream, rttMs, cpu, memory, connections, failed)
-	falloEst := proxyErr != nil 
+	falloEst := proxyErr != nil
 	if v, ok := repl.Get("http.reverse_proxy.status_code"); ok {
 		if codigo, ok := v.(int); ok && codigo >= 500 {
 			falloEst = true

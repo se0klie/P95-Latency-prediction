@@ -1,0 +1,6 @@
+services:
+  db:
+    image: descartesresearch/teastore-db
+    container_name: ts-db
+    ports: ["10.10.1.6:3306:3306"]
+    restart: unless-stopped

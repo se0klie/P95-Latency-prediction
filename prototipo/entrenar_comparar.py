@@ -31,7 +31,6 @@ NAIVE, TREE = "Naive", "Decision Tree"
 COLORS = {NAIVE: "#9c9c9c", "Ridge": "#257de0", "KNN": "#f47230", TREE: "#00b894",
           "Random Forest": "#f2a600", "XGBoost": "#6a4ce2"}
 
-
 def model_families():
     def scaled(est):
         return make_pipeline(StandardScaler(), est)

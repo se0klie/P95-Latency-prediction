@@ -12,16 +12,15 @@ pip install -r requirements.txt
 
 ```bash
 # 1. Conjuntos de entrenamiento y evaluación desde los datos crudos (sin filtrar por solicitudes)
-python3 construir_datasets.py --datos datos_stack --salida dataset_stack --min-solicitudes 0
+python3 prototipo/construir_datasets.py --datos datos_stack --salida dataset_stack
 
-# 2. Comparación de los 5 modelos + método ingenuo, selección y evaluación final
-python3 entrenar_comparar.py --datos dataset_stack --salida resultados_t4
+# 2. Comparación de los 5 modelos + método ingenuo, selección y evaluación final (~10-20 min)
+python3 prototipo/entrenar_comparar.py --datos dataset_stack --salida resultados_t4
 
 # 3. Demo del componente inteligente sobre una corrida no vista
-python3 demo_predictor.py --modelo resultados_t4 --datos dataset_stack/evaluacion.csv --puerto 9100
+python3 prototipo/demo_predictor.py --modelo resultados_t4 --datos dataset_stack/evaluacion.csv --puerto 9100
 #    en otra terminal: curl http://localhost:9100/predicciones
 ```
-
 
 ## Salidas de `resultados_t4/`
 
@@ -36,3 +35,6 @@ python3 demo_predictor.py --modelo resultados_t4 --datos dataset_stack/evaluacio
 | `cobertura_filtro.csv` | Qué excluye la regla n_futura >= 20 |
 | `fig_*.png` | Figuras del reporte |
 | `modelo_seleccionado.joblib`, `meta_modelo.json` | Modelo para el predictor |
+
+## Pruebas rápidas
+Para probar rápidamente: Para la vista de administrador de sistemas, la carpeta resultados_t4 está actualizada y permite "saltarse" el paso de entrenar y comparar (toma 15 minutos, aprox), para seguir con la vista de evaluación/errores y la publicación del modelo (que le sirve al analista de ML).

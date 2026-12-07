@@ -3,7 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
-
+import cambio_log 
 import altair as alt
 import joblib
 import numpy as np
@@ -61,6 +61,9 @@ def admin_view():
     if ev is None:
         st.warning(f"{data_dir}/evaluacion.csv was not found")
         return
+    if "regla_seleccion" not in meta:
+        st.warning("The published model comes from an older version of the training script. "
+                   "Retrain (UC6) and publish again (UC8).")
     st.caption(f"Published model: **{meta['modelo']}**. Source: replay of runs from the evaluation set "
                "(configurations the model never saw), as if they arrived from the collector every second.")
 
@@ -117,7 +120,7 @@ def admin_view():
                                   scale=alt.Scale(domain=series_names, range=[[1, 0], [1, 0], [5, 3]])),
         tooltip=["series", "second", alt.Tooltip("ms:Q", format=",.0f")],
     ).properties(height=320).interactive()
-    st.altair_chart(chart, use_container_width=True)
+    st.altair_chart(chart, width="stretch")
     known = h[h["t_s"] <= t - 3]
     if len(known):
         mae_model = (known["estimada_ms"] - known["lat_futura_ms"]).abs().mean()
@@ -143,7 +146,10 @@ def analyst_view():
 
     with t6:
         st.write("Hyperparameter search with GroupKFold by run, comparison of Ridge, KNN, decision tree, "
-                 "Random Forest and XGBoost against the naive method, and a single final evaluation.")
+                 "Random Forest (150 and 80 trees) and XGBoost against the naive method, and a single final "
+                 "evaluation. All models predict the log change with respect to the current latency, "
+                 "clipped to [1, 10 001] ms. The selected model is the one with the lowest validation MAE "
+                 "among those that decide for 3 replicas in under 10 ms at p99 (CA-05).")
         st.caption("A full run takes about 15 minutes.")
         if st.button("Train and compare"):
             run_command([sys.executable, os.path.join(HERE, "entrenar_comparar.py"), "--datos", data_dir,
@@ -151,7 +157,7 @@ def analyst_view():
         val = load_csv(os.path.join(results_dir, "validacion.csv"))
         if val is not None:
             st.subheader("Validation MAE (out of fold, by run)")
-            st.dataframe(val.round(2), use_container_width=True)
+            st.dataframe(val.round(2), width="stretch")
 
     with t7:
         ev = load_csv(os.path.join(results_dir, "evaluacion_final.csv"))
@@ -160,7 +166,10 @@ def analyst_view():
         else:
             res = json.load(open(os.path.join(results_dir, "resultados.json")))
             st.subheader(f"Final evaluation · selected: {res['seleccionado']}")
-            st.dataframe(ev.round(3), use_container_width=True)
+            if res.get("mejor_por_validacion") and res["mejor_por_validacion"] != res["seleccionado"]:
+                st.caption(f"{res['mejor_por_validacion']} had the lowest validation MAE but does not meet "
+                           f"CA-05 (p99 ≥ 10 ms); {res['seleccionado']} is selected instead.")
+            st.dataframe(ev.round(3), width="stretch")
             pc = res["por_corrida"]
             st.caption(f"By run: model {pc['mae_modelo_media']:.1f} ± {pc['mae_modelo_sd']:.1f} ms, naive "
                        f"{pc['mae_ingenuo_media']:.1f} ± {pc['mae_ingenuo_sd']:.1f} ms; the model wins in "
@@ -174,13 +183,14 @@ def analyst_view():
                 if os.path.exists(path):
                     st.image(path)
             for name, title in [("error_por_tramo.csv", "Error by actual latency range"),
+                                ("umbrales_alerta.csv", "Alert threshold: sensitivity vs. precision"),
                                 ("casos_error.csv", "Hits and errors"),
                                 ("por_config.csv", "By configuration"), ("por_escenario.csv", "By scenario"),
                                 ("cobertura_filtro.csv", "Coverage of the n_futura ≥ 20 rule")]:
                 table = load_csv(os.path.join(results_dir, name))
                 if table is not None:
                     st.subheader(title)
-                    st.dataframe(table.round(2), use_container_width=True)
+                    st.dataframe(table.round(2), width="stretch")
 
     with t8:
         path = os.path.join(results_dir, "modelo_seleccionado.joblib")
@@ -188,8 +198,12 @@ def analyst_view():
             st.info("Train the models first (UC6).")
         else:
             meta = json.load(open(os.path.join(results_dir, "meta_modelo.json")))
-            st.write(f"Model selected by validation: **{meta['modelo']}** · hyperparameters "
-                     f"`{meta['hiperparametros']}`")
+            st.write(f"Selected model: **{meta['modelo']}** · hyperparameters `{meta['hiperparametros']}`")
+            st.caption(f"Rule: {meta.get('regla_seleccion', 'lowest validation MAE')}. "
+                       f"Target: {meta.get('transformacion', 'log1p')}.")
+            inf = meta.get("inferencia")
+            if inf:
+                st.caption(f"Decision time for 3 replicas: mean {inf['media_ms']:.1f} ms, p99 {inf['p99_ms']:.1f} ms.")
             current = os.path.join(published_dir, "meta_modelo.json")
             if os.path.exists(current):
                 st.caption(f"Currently published: {json.load(open(current))['modelo']}")

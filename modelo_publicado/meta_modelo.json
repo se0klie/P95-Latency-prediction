@@ -38,7 +38,7 @@
   ],
   "objetivo": "lat_futura_ms",
   "horizonte_s": 3,
-  "transformacion": "log1p",
+  "transformacion": "cambio log1p respecto a log_lat_actual, acotado a [1, 10001] ms",
   "hiperparametros": {
     "regressor__max_depth": 20,
     "regressor__min_samples_leaf": 5

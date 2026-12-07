@@ -1,0 +1,27 @@
+Training: 33306 evaluable rows, 35 runs | Evaluation: 15916 evaluable rows, 25 runs
+Selected by 5-fold GroupKFold (by run): Random Forest
+
+Validation MAE (ms):
+                    todas  cambios_bruscos  aumentos_bruscos  sin_timeout
+Naive                75.2            593.8             380.7         74.6
+Ridge               180.3            373.6             346.5         65.6
+KNN                  49.4            279.6             286.2         44.5
+Decision Tree        48.9            250.9             268.3         46.5
+Random Forest        39.0            199.0             255.1         35.4
+XGBoost              42.8            191.4             245.5         37.2
+Random Forest (80)   39.2            199.5             254.8         35.6
+
+Final evaluation:
+                     mae_ms  mae_log  mae_bruscos_ms  mae_aumentos_ms  mae_sin_timeout_ms  spearman  inferencia_3_replicas_ms  inferencia_p99_ms
+modelo                                                                                                                                          
+Naive               116.596    0.182         593.332          403.525             119.746     0.916                     0.000              0.000
+Ridge               311.036    0.200         363.426          366.224             126.527     0.904                     0.821              1.371
+KNN                  77.351    0.162         278.880          303.978              75.820     0.904                     3.272              4.772
+Decision Tree        78.226    0.150         244.776          276.327              77.010     0.926                     0.587              1.077
+Random Forest        66.608    0.132         203.342          274.353              60.838     0.935                     6.982             10.871
+XGBoost             113.593    0.135         207.746          283.716              66.027     0.933                     1.964              3.091
+Random Forest (80)   66.836    0.132         202.771          273.905              61.140     0.935                     3.712              5.389
+
+All evaluation rows: model MAE 65.7 ms vs naive 114.5 ms | model wins in 23/25 runs
+Sudden increases anticipated: 228/746, 91 false alarms
+Environment: {'python': '3.14.8', 'sistema': 'Windows-10-10.0.19045-SP0', 'sklearn': '1.9.1', 'xgboost': '3.4.1', 'pandas': '3.0.5', 'numpy': '2.5.3'}

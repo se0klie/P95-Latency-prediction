@@ -1,7 +1,5 @@
-Corridas cargadas: 60 | filas crudas: 60285
-Filas tras recorte final (10 s): 58485
-  sin futuro medible: 6
-  con menos de 20 solicitudes: 1272 (2.2 %), de ellas 3 con timeout
-Filas válidas: 57207
-
-Configs de evaluación (5): cpu2_m8192, cpu3_m6144, cpu3_m8192, cpu6_m4096, cpu8_m6144
+Runs: 60 | raw rows: 60285
+After trimming the last 10 s: 58485 | without a future window: 6 | valid: 58479
+Training: 34031 rows, 35 runs, 9 configs, 2117 sudden changes
+Evaluation: 16282 rows, 25 runs, 5 configs, 1508 sudden changes
+Discarded for sharing a run with evaluation: 8166

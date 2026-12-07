@@ -38,8 +38,6 @@
   "objetivo": "lat_futura_ms",
   "horizonte_s": 3,
   "recorte_final_s": 10,
-  "min_solicitudes": 20,
-  "estricto": true,
   "configs_evaluacion": [
     "cpu2_m8192",
     "cpu3_m6144",
@@ -58,8 +56,6 @@
     "cpu8_m4096",
     "cpu8_m8192"
   ],
-  "filas_entrenamiento": 33306,
-  "filas_evaluacion": 15916,
-  "datos_crudos": "datos_stack",
-  "semilla": 42
+  "filas_entrenamiento": 34031,
+  "filas_evaluacion": 16282
 }
